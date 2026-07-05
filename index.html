@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emma's 听力真题词汇一本通 - 点读库</title>
+  <link rel="stylesheet" href="./styles.css?v=5">
+</head>
+<body>
+  <header class="topbar">
+    <button id="homeBtn" class="home-button" type="button" title="返回单元选择">⌂</button>
+    <div>
+      <p class="eyebrow">Emma's 听力真题词汇一本通</p>
+      <h1 id="pageTitle">选择背诵单元</h1>
+    </div>
+    <div id="wordCount" class="count">43 units</div>
+  </header>
+
+  <main>
+    <section id="homeView">
+      <div class="home-summary">
+        <div>
+          <p class="eyebrow">Emma's TOEFL Vocabulary Reader</p>
+          <h2>请选择要背诵的 Unit</h2>
+        </div>
+        <p id="summaryText"></p>
+      </div>
+      <div id="unitGrid" class="unit-grid"></div>
+    </section>
+
+    <section id="unitView" hidden>
+      <section class="controls">
+        <label class="search-box">
+          <span>搜索</span>
+          <input id="searchInput" type="search" placeholder="输入单词或中文意思">
+        </label>
+        <div class="button-row">
+          <button id="playAllBtn" type="button">顺序播放</button>
+          <button id="stopBtn" type="button">停止</button>
+          <button id="toggleChineseBtn" type="button" aria-pressed="false">隐藏中文</button>
+        </div>
+      </section>
+      <section id="wordGrid" class="word-grid"></section>
+    </section>
+  </main>
+
+  <template id="unitCardTemplate">
+    <button class="unit-card" type="button">
+      <span class="unit-title"></span>
+      <span class="unit-meta"></span>
+    </button>
+  </template>
+
+  <template id="wordCardTemplate">
+    <article class="word-card">
+      <button class="play-button" type="button" title="播放单词">▶</button>
+      <div class="word-main">
+        <div class="word-line">
+          <span class="word-no"></span>
+          <button class="word-text" type="button"></button>
+        </div>
+        <p class="phonetic"></p>
+        <p class="meaning chinese"></p>
+        <p class="example"></p>
+        <p class="translation chinese"></p>
+        <p class="expansion chinese"></p>
+        <p class="audio-status" aria-live="polite"></p>
+      </div>
+    </article>
+  </template>
+
+  <audio id="wordAudio" preload="auto"></audio>
+
+  <script src="./units-data.js?v=5"></script>
+  <script src="./app.js?v=5"></script>
+</body>
+</html>
