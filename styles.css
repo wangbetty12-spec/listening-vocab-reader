@@ -121,6 +121,106 @@ input[type="search"] {
   background: #eef8f6;
 }
 
+.button-row button:disabled,
+input:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.blind-test {
+  margin-bottom: 16px;
+  border: 1px solid rgba(23, 32, 41, 0.1);
+  border-radius: 8px;
+  background: #fffdf8;
+  box-shadow: 0 8px 24px rgba(23, 32, 41, 0.06);
+  overflow: hidden;
+}
+
+.blind-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 16px;
+  border-bottom: 1px solid rgba(23, 32, 41, 0.08);
+}
+
+.blind-head h2 { font-size: clamp(22px, 4vw, 32px); }
+.blind-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.blind-actions button,
+.blind-buttons button {
+  min-height: 42px;
+  border: 1px solid #c7c1b6;
+  border-radius: 8px;
+  padding: 0 14px;
+  color: #172029;
+  background: #fff;
+  font-weight: 800;
+}
+
+.blind-actions button:hover,
+.blind-buttons button:hover {
+  border-color: #216b64;
+  color: #0f4f49;
+  background: #eef8f6;
+}
+
+.blind-card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: clamp(18px, 4vw, 34px);
+  text-align: center;
+}
+
+.blind-progress {
+  color: #6b5b47;
+  font-size: 15px;
+  font-weight: 850;
+}
+
+.blind-play {
+  min-width: min(100%, 280px);
+  min-height: 68px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  background: #216b64;
+  font-size: 24px;
+  font-weight: 900;
+  box-shadow: 0 12px 24px rgba(33, 107, 100, 0.22);
+}
+
+.blind-play:hover { background: #185a54; }
+
+.blind-answer {
+  width: min(100%, 580px);
+  border: 1px solid #c5d8d5;
+  border-radius: 8px;
+  padding: 16px;
+  background: #eef8f6;
+  text-align: left;
+}
+
+.blind-word {
+  color: #172029;
+  font-size: clamp(28px, 7vw, 46px);
+  font-weight: 900;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.blind-phonetic { margin-top: 6px; color: #607078; font-size: 16px; }
+.blind-meaning { margin-top: 12px; color: #21302f; font-size: 18px; font-weight: 800; line-height: 1.45; }
+.blind-expansion { margin-top: 8px; color: #4e6b5f; font-size: 15px; line-height: 1.45; }
+.blind-hint { max-width: 560px; color: #6b5b47; font-size: 15px; line-height: 1.55; }
+.blind-buttons { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.blind-buttons button:first-child {
+  border-color: #216b64;
+  color: #0f4f49;
+  background: #eef8f6;
+}
+
 .word-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .word-card {
   display: grid;
@@ -188,6 +288,8 @@ body.hide-chinese .chinese { display: none; }
   .count { grid-column: 2; width: fit-content; }
   .home-summary { display: grid; align-items: start; }
   .controls { grid-template-columns: 1fr; }
+  .blind-head { display: grid; align-items: start; }
+  .blind-actions { justify-content: flex-start; }
   .unit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .word-grid { grid-template-columns: 1fr; }
   .word-card { min-height: 0; }

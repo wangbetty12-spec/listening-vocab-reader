@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Emma's 听力真题词汇一本通 - 点读库</title>
-  <link rel="stylesheet" href="./styles.css?v=5">
+  <link rel="stylesheet" href="./styles.css?v=6">
 </head>
 <body>
   <header class="topbar">
@@ -38,7 +38,35 @@
           <button id="playAllBtn" type="button">顺序播放</button>
           <button id="stopBtn" type="button">停止</button>
           <button id="toggleChineseBtn" type="button" aria-pressed="false">隐藏中文</button>
+          <button id="blindModeBtn" type="button" aria-pressed="false">盲听测试</button>
         </div>
+      </section>
+      <section id="blindTestView" class="blind-test" hidden>
+        <div class="blind-head">
+          <div>
+            <p class="eyebrow">Blind Listening Test</p>
+            <h2 id="blindTitle">盲听测试</h2>
+          </div>
+          <div class="blind-actions">
+            <button id="shuffleAgainBtn" type="button">重新打乱</button>
+            <button id="backToStudyBtn" type="button">返回背诵</button>
+          </div>
+        </div>
+        <article class="blind-card">
+          <p id="blindProgress" class="blind-progress"></p>
+          <button id="blindPlayBtn" class="blind-play" type="button">▶ 听单词</button>
+          <div id="blindAnswer" class="blind-answer" hidden>
+            <p id="blindWord" class="blind-word"></p>
+            <p id="blindPhonetic" class="blind-phonetic"></p>
+            <p id="blindMeaning" class="blind-meaning"></p>
+            <p id="blindExpansion" class="blind-expansion"></p>
+          </div>
+          <p id="blindHint" class="blind-hint">先听音频，在心里想中文意思；不确定时再显示答案。</p>
+          <div class="blind-buttons">
+            <button id="showAnswerBtn" type="button">不确定，显示答案</button>
+            <button id="blindNextBtn" type="button">下一个</button>
+          </div>
+        </article>
       </section>
       <section id="wordGrid" class="word-grid"></section>
     </section>
@@ -71,7 +99,7 @@
 
   <audio id="wordAudio" preload="auto"></audio>
 
-  <script src="./units-data.js?v=5"></script>
-  <script src="./app.js?v=5"></script>
+  <script src="./units-data.js?v=6"></script>
+  <script src="./app.js?v=7"></script>
 </body>
 </html>
