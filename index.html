@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Emma's 听力真题词汇一本通 - 点读库</title>
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
   <header class="topbar">
@@ -38,7 +38,8 @@
           <button id="playAllBtn" type="button">顺序播放</button>
           <button id="stopBtn" type="button">停止</button>
           <button id="toggleChineseBtn" type="button" aria-pressed="false">隐藏中文</button>
-          <button id="blindModeBtn" type="button" aria-pressed="false">盲听测试</button>
+          <button id="allBlindBtn" type="button" aria-pressed="false">全部盲听</button>
+          <button id="starredBlindBtn" type="button" aria-pressed="false">星标盲听</button>
         </div>
       </section>
       <section id="blindTestView" class="blind-test" hidden>
@@ -63,7 +64,9 @@
           </div>
           <p id="blindHint" class="blind-hint">先听音频，在心里想中文意思；不确定时再显示答案。</p>
           <div class="blind-buttons">
-            <button id="showAnswerBtn" type="button">不确定，显示答案</button>
+            <button id="markUnknownBtn" type="button">不会，加入星标</button>
+            <button id="masteredBtn" type="button">会了，下一个</button>
+            <button id="showAnswerBtn" type="button">显示答案</button>
             <button id="blindNextBtn" type="button">下一个</button>
           </div>
         </article>
@@ -86,6 +89,7 @@
         <div class="word-line">
           <span class="word-no"></span>
           <button class="word-text" type="button"></button>
+          <button class="star-button" type="button" title="标记为不熟词" aria-pressed="false">☆</button>
         </div>
         <p class="phonetic"></p>
         <p class="meaning chinese"></p>
@@ -99,7 +103,7 @@
 
   <audio id="wordAudio" preload="auto"></audio>
 
-  <script src="./units-data.js?v=6"></script>
-  <script src="./app.js?v=7"></script>
+  <script src="./units-data.js?v=7"></script>
+  <script src="./app.js?v=8"></script>
 </body>
 </html>

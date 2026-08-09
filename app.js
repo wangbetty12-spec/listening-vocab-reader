@@ -14,7 +14,8 @@
   const playAllBtn = document.querySelector("#playAllBtn");
   const stopBtn = document.querySelector("#stopBtn");
   const toggleChineseBtn = document.querySelector("#toggleChineseBtn");
-  const blindModeBtn = document.querySelector("#blindModeBtn");
+  const allBlindBtn = document.querySelector("#allBlindBtn");
+  const starredBlindBtn = document.querySelector("#starredBlindBtn");
   const blindTestView = document.querySelector("#blindTestView");
   const blindTitle = document.querySelector("#blindTitle");
   const blindProgress = document.querySelector("#blindProgress");
@@ -25,6 +26,8 @@
   const blindMeaning = document.querySelector("#blindMeaning");
   const blindExpansion = document.querySelector("#blindExpansion");
   const blindHint = document.querySelector("#blindHint");
+  const markUnknownBtn = document.querySelector("#markUnknownBtn");
+  const masteredBtn = document.querySelector("#masteredBtn");
   const showAnswerBtn = document.querySelector("#showAnswerBtn");
   const blindNextBtn = document.querySelector("#blindNextBtn");
   const shuffleAgainBtn = document.querySelector("#shuffleAgainBtn");
@@ -40,6 +43,69 @@
   let blindQueue = [];
   let blindIndex = 0;
   const audioVersion = "local-mp3-20260705";
+  const STAR_STORAGE_KEY = "emma-listening-vocab-stars";
+  const SEQUENCE_DELAY_MS = 2000;
+  let sequenceTimer = null;
+  let blindMode = "all";
+  let starredWords = loadStarredWords();
+
+  function starKey(word) {
+    const unitKey = currentUnit ? currentUnit.unit : "unknown-unit";
+    return unitKey + "::" + String(word.word || "").trim().toLowerCase();
+  }
+
+  function loadStarredWords() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(STAR_STORAGE_KEY) || "[]");
+      return new Set(Array.isArray(saved) ? saved : []);
+    } catch (error) {
+      return new Set();
+    }
+  }
+
+  function saveStarredWords() {
+    try {
+      window.localStorage.setItem(STAR_STORAGE_KEY, JSON.stringify(Array.from(starredWords)));
+    } catch (error) {
+      // Some file:// browser contexts restrict storage; the page remains usable without persistence.
+    }
+  }
+
+  function isStarred(word) {
+    return starredWords.has(starKey(word));
+  }
+
+  function setStarred(word, starred) {
+    const key = starKey(word);
+    if (starred) starredWords.add(key);
+    else starredWords.delete(key);
+    saveStarredWords();
+    refreshStarButtons();
+    updateWordCount();
+  }
+
+  function starredCount(unit) {
+    return unit.words.filter(isStarred).length;
+  }
+
+  function updateWordCount() {
+    if (currentUnit) {
+      wordCount.textContent = currentUnit.words.length + " words · " + starredCount(currentUnit) + " starred";
+    }
+  }
+
+  function refreshStarButtons() {
+    document.querySelectorAll(".word-card").forEach(function (card) {
+      const index = Number(card.dataset.wordIndex);
+      const word = filteredWords[index];
+      const button = card.querySelector(".star-button");
+      if (!word || !button) return;
+      const starred = isStarred(word);
+      button.textContent = starred ? "★" : "☆";
+      button.title = starred ? "取消星标" : "标记为不熟词";
+      button.setAttribute("aria-pressed", String(starred));
+    });
+  }
 
   function label(unit) { return "Unit " + unit.unit; }
   function padded(unit) { return String(unit.unit).padStart(2, "0"); }
@@ -71,6 +137,11 @@
   function stopSpeaking() {
     audioPlayer.pause();
     audioPlayer.currentTime = 0;
+    audioPlayer.onended = null;
+    audioPlayer.onerror = null;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (sequenceTimer) window.clearTimeout(sequenceTimer);
+    sequenceTimer = null;
     playQueue = [];
     queueIndex = 0;
     if (currentCard) currentCard.classList.remove("is-playing");
@@ -124,8 +195,8 @@
     homeBtn.disabled = true;
     toggleChineseBtn.textContent = "隐藏中文";
     toggleChineseBtn.setAttribute("aria-pressed", "false");
-    blindModeBtn.textContent = "盲听测试";
-    blindModeBtn.setAttribute("aria-pressed", "false");
+    allBlindBtn.setAttribute("aria-pressed", "false");
+    starredBlindBtn.setAttribute("aria-pressed", "false");
     const totalWords = units.reduce((sum, unit) => sum + unit.words.length, 0);
     summaryText.textContent = "共 " + units.length + " 个单元，" + totalWords + " 个词。点击任意 Unit 开始点读背诵。";
     unitGrid.innerHTML = "";
@@ -151,11 +222,13 @@
       return;
     }
     const fragment = document.createDocumentFragment();
-    list.forEach((word) => {
+    list.forEach((word, index) => {
       const node = wordTemplate.content.cloneNode(true);
       const card = node.querySelector(".word-card");
       const playButton = node.querySelector(".play-button");
       const wordButton = node.querySelector(".word-text");
+      const starButton = node.querySelector(".star-button");
+      card.dataset.wordIndex = String(index);
       node.querySelector(".word-no").textContent = word.no;
       wordButton.textContent = word.word;
       node.querySelector(".phonetic").textContent = word.phonetic || "";
@@ -165,8 +238,12 @@
       const expansion = node.querySelector(".expansion");
       if (word.expansion) expansion.textContent = "拓展：" + word.expansion;
       else expansion.remove();
-      playButton.addEventListener("click", function () { speak(word, card); });
-      wordButton.addEventListener("click", function () { speak(word, card); });
+      starButton.textContent = isStarred(word) ? "★" : "☆";
+      starButton.title = isStarred(word) ? "取消星标" : "标记为不熟词";
+      starButton.setAttribute("aria-pressed", String(isStarred(word)));
+      playButton.addEventListener("click", function () { stopSpeaking(); speak(word, card); });
+      wordButton.addEventListener("click", function () { stopSpeaking(); speak(word, card); });
+      starButton.addEventListener("click", function () { setStarred(word, !isStarred(word)); });
       fragment.appendChild(node);
     });
     wordGrid.appendChild(fragment);
@@ -188,10 +265,10 @@
     playAllBtn.disabled = false;
     toggleChineseBtn.disabled = false;
     pageTitle.textContent = label(unit);
-    wordCount.textContent = unit.words.length + " words";
+    updateWordCount();
     searchInput.value = "";
-    blindModeBtn.textContent = "盲听测试";
-    blindModeBtn.setAttribute("aria-pressed", "false");
+    allBlindBtn.setAttribute("aria-pressed", "false");
+    starredBlindBtn.setAttribute("aria-pressed", "false");
     renderWords(filteredWords);
     window.scrollTo(0, 0);
   }
@@ -209,6 +286,7 @@
     filteredWords = currentUnit.words.filter((word) => {
       return !query ||
         word.word.toLowerCase().includes(query) ||
+        (word.phonetic || "").toLowerCase().includes(query) ||
         (word.meaning || "").toLowerCase().includes(query) ||
         (word.example || "").toLowerCase().includes(query) ||
         (word.translation || "").toLowerCase().includes(query) ||
@@ -222,12 +300,15 @@
     if (queueIndex >= playQueue.length) {
       playQueue = [];
       queueIndex = 0;
+      sequenceTimer = null;
       return;
     }
     const word = playQueue[queueIndex];
     const card = Array.from(document.querySelectorAll(".word-card"))[queueIndex];
     queueIndex += 1;
-    speak(word, card, function () { window.setTimeout(playNext, 520); });
+    speak(word, card, function () {
+      sequenceTimer = window.setTimeout(playNext, SEQUENCE_DELAY_MS);
+    });
   }
 
   function shuffleWords(words) {
@@ -248,20 +329,29 @@
   function renderBlindQuestion() {
     const word = currentBlindWord();
     if (!word) {
-      blindProgress.textContent = "本单元已完成";
+      const noStarredWords = blindMode === "starred" && blindQueue.length === 0;
+      blindProgress.textContent = noStarredWords ? "暂无星标词汇" : "本单元已完成";
       blindPlayBtn.disabled = true;
+      markUnknownBtn.disabled = true;
+      masteredBtn.disabled = true;
       showAnswerBtn.disabled = true;
       blindNextBtn.disabled = true;
       blindAnswer.hidden = false;
       blindWord.textContent = "完成";
       blindPhonetic.textContent = "";
-      blindMeaning.textContent = "这一轮盲听测试结束了，可以重新打乱再练一遍。";
+      blindMeaning.textContent = noStarredWords
+        ? "请先回到单词列表，点击☆标记不熟的单词。"
+        : "这一轮盲听测试结束了，可以重新打乱再练一遍。";
       blindExpansion.textContent = "";
-      blindHint.textContent = "做得不错。再来一轮时顺序会重新随机。";
+      blindHint.textContent = noStarredWords
+        ? "星标会保存在当前浏览器中，不需要登录。"
+        : "做得不错。再来一轮时顺序会重新随机。";
       return;
     }
     blindProgress.textContent = "第 " + (blindIndex + 1) + " / " + blindQueue.length + " 题";
     blindPlayBtn.disabled = false;
+    markUnknownBtn.disabled = false;
+    masteredBtn.disabled = false;
     showAnswerBtn.disabled = false;
     blindNextBtn.disabled = false;
     blindAnswer.hidden = true;
@@ -269,21 +359,24 @@
     blindPhonetic.textContent = word.phonetic || "";
     blindMeaning.textContent = word.meaning || "";
     blindExpansion.textContent = word.expansion ? "拓展：" + word.expansion : "";
+    masteredBtn.textContent = blindMode === "starred" ? "会了，取消星标" : "会了，下一个";
     blindHint.textContent = "先听音频，在心里想中文意思；不确定时再显示答案。";
     window.setTimeout(function () { speak(word, null); }, 120);
   }
 
-  function startBlindTest() {
+  function startBlindTest(nextMode) {
     if (!currentUnit) return;
     stopSpeaking();
     mode = "blind";
-    blindQueue = shuffleWords(currentUnit.words);
+    blindMode = nextMode || "all";
+    const sourceWords = blindMode === "starred" ? currentUnit.words.filter(isStarred) : currentUnit.words;
+    blindQueue = shuffleWords(sourceWords);
     blindIndex = 0;
-    blindTitle.textContent = label(currentUnit) + " 盲听测试";
+    blindTitle.textContent = label(currentUnit) + (blindMode === "starred" ? " 星标盲听" : " 全部盲听");
     blindTestView.hidden = false;
     wordGrid.hidden = true;
-    blindModeBtn.textContent = "正在盲听";
-    blindModeBtn.setAttribute("aria-pressed", "true");
+    allBlindBtn.setAttribute("aria-pressed", String(blindMode === "all"));
+    starredBlindBtn.setAttribute("aria-pressed", String(blindMode === "starred"));
     renderBlindQuestion();
     window.scrollTo(0, 0);
   }
@@ -293,21 +386,35 @@
     mode = "study";
     blindTestView.hidden = true;
     wordGrid.hidden = false;
-    blindModeBtn.textContent = "盲听测试";
-    blindModeBtn.setAttribute("aria-pressed", "false");
+    allBlindBtn.setAttribute("aria-pressed", "false");
+    starredBlindBtn.setAttribute("aria-pressed", "false");
   }
 
   function revealBlindAnswer() {
     const word = currentBlindWord();
     if (!word) return;
     blindAnswer.hidden = false;
-    blindHint.textContent = "看完答案后，点“下一个”继续。";
+    blindHint.textContent = "看完答案后，点“下一个”继续；也可以直接点下方按钮进入下一题。";
   }
 
   function nextBlindQuestion() {
     stopSpeaking();
     if (blindIndex < blindQueue.length) blindIndex += 1;
     renderBlindQuestion();
+  }
+
+  function markCurrentBlindUnknown() {
+    const word = currentBlindWord();
+    if (!word) return;
+    setStarred(word, true);
+    nextBlindQuestion();
+  }
+
+  function masterCurrentBlindWord() {
+    const word = currentBlindWord();
+    if (!word) return;
+    if (blindMode === "starred") setStarred(word, false);
+    nextBlindQuestion();
   }
 
   homeBtn.addEventListener("click", function () { location.hash = ""; });
@@ -320,16 +427,16 @@
     queueIndex = 0;
     playNext();
   });
-  blindModeBtn.addEventListener("click", function () {
-    if (mode === "blind") stopBlindTest();
-    else startBlindTest();
-  });
+  allBlindBtn.addEventListener("click", function () { startBlindTest("all"); });
+  starredBlindBtn.addEventListener("click", function () { startBlindTest("starred"); });
   backToStudyBtn.addEventListener("click", stopBlindTest);
-  shuffleAgainBtn.addEventListener("click", startBlindTest);
+  shuffleAgainBtn.addEventListener("click", function () { startBlindTest(blindMode); });
   blindPlayBtn.addEventListener("click", function () {
     const word = currentBlindWord();
     if (word) speak(word, null);
   });
+  markUnknownBtn.addEventListener("click", markCurrentBlindUnknown);
+  masteredBtn.addEventListener("click", masterCurrentBlindWord);
   showAnswerBtn.addEventListener("click", revealBlindAnswer);
   blindNextBtn.addEventListener("click", nextBlindQuestion);
   toggleChineseBtn.addEventListener("click", function () {

@@ -216,6 +216,11 @@ input:disabled {
 .blind-hint { max-width: 560px; color: #6b5b47; font-size: 15px; line-height: 1.55; }
 .blind-buttons { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .blind-buttons button:first-child {
+  border-color: #c76b32;
+  color: #8e431a;
+  background: #fff3e8;
+}
+.blind-buttons button:nth-child(2) {
   border-color: #216b64;
   color: #0f4f49;
   background: #eef8f6;
@@ -259,6 +264,25 @@ input:disabled {
   text-align: left;
   overflow-wrap: anywhere;
 }
+.star-button {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  margin-left: auto;
+  border: 1px solid #d9d5cb;
+  border-radius: 999px;
+  color: #8c7a61;
+  background: #fffdf8;
+  font-size: 22px;
+  line-height: 1;
+}
+.star-button:hover,
+.star-button[aria-pressed="true"] {
+  border-color: #d28a45;
+  color: #bd6c24;
+  background: #fff3e8;
+}
+.star-button[aria-pressed="true"] { font-size: 19px; }
 .phonetic { margin-top: 5px; color: #6b7780; font-size: 15px; }
 .meaning { margin-top: 10px; color: #21302f; font-size: 16px; font-weight: 720; line-height: 1.45; }
 .example { margin-top: 12px; color: #34404a; font-size: 15px; line-height: 1.45; }
