@@ -40,6 +40,7 @@
   let queueIndex = 0;
   let currentCard = null;
   let mode = "study";
+  let currentView = "unit";
   let blindQueue = [];
   let blindIndex = 0;
   const audioVersion = "local-mp3-20260705";
@@ -49,8 +50,13 @@
   let blindMode = "all";
   let starredWords = loadStarredWords();
 
-  function starKey(word) {
-    const unitKey = currentUnit ? currentUnit.unit : "unknown-unit";
+  function wordUnit(word, unitOverride) {
+    return unitOverride || word.sourceUnit || currentUnit;
+  }
+
+  function starKey(word, unitOverride) {
+    const sourceUnit = wordUnit(word, unitOverride);
+    const unitKey = sourceUnit ? sourceUnit.unit : "unknown-unit";
     return unitKey + "::" + String(word.word || "").trim().toLowerCase();
   }
 
@@ -71,12 +77,12 @@
     }
   }
 
-  function isStarred(word) {
-    return starredWords.has(starKey(word));
+  function isStarred(word, unitOverride) {
+    return starredWords.has(starKey(word, unitOverride));
   }
 
   function setStarred(word, starred) {
-    const key = starKey(word);
+    const key = starKey(word, wordUnit(word));
     if (starred) starredWords.add(key);
     else starredWords.delete(key);
     saveStarredWords();
@@ -85,12 +91,26 @@
   }
 
   function starredCount(unit) {
-    return unit.words.filter(isStarred).length;
+    return unit.words.filter(function (word) { return isStarred(word, unit); }).length;
+  }
+
+  function totalStarredCount() {
+    return units.reduce(function (sum, unit) { return sum + starredCount(unit); }, 0);
+  }
+
+  function starredEntries() {
+    return units.flatMap(function (unit) {
+      return unit.words
+        .filter(function (word) { return isStarred(word, unit); })
+        .map(function (word) { return Object.assign({}, word, { sourceUnit: unit }); });
+    });
   }
 
   function updateWordCount() {
     if (currentUnit) {
-      wordCount.textContent = currentUnit.words.length + " words · " + starredCount(currentUnit) + " starred";
+      wordCount.textContent = currentView === "starred"
+        ? currentUnit.words.length + " starred words"
+        : currentUnit.words.length + " words · " + starredCount(currentUnit) + " starred";
     }
   }
 
@@ -107,7 +127,7 @@
     });
   }
 
-  function label(unit) { return "Unit " + unit.unit; }
+  function label(unit) { return unit.title || "Unit " + unit.unit; }
   function padded(unit) { return String(unit.unit).padStart(2, "0"); }
   function cleanWord(word) { return word.replace(/[^A-Za-z0-9-]/g, ""); }
   function audioPath(unit, word) {
@@ -148,8 +168,8 @@
     currentCard = null;
   }
 
-  function getAudioUnit() {
-    return currentUnit;
+  function getAudioUnit(word) {
+    return wordUnit(word);
   }
 
   function speak(word, card, onEnd) {
@@ -161,7 +181,7 @@
     if (currentCard) currentCard.classList.remove("is-playing");
     currentCard = card;
     if (currentCard) currentCard.classList.add("is-playing");
-    audioPlayer.src = audioPath(getAudioUnit(), word);
+    audioPlayer.src = audioPath(getAudioUnit(word), word);
     audioPlayer.load();
     audioPlayer.onended = function () {
       if (card) card.classList.remove("is-playing");
@@ -184,6 +204,7 @@
   function renderHome() {
     stopSpeaking();
     currentUnit = null;
+    currentView = "home";
     document.body.classList.remove("hide-chinese");
     mode = "study";
     homeView.hidden = false;
@@ -191,21 +212,28 @@
     blindTestView.hidden = true;
     wordGrid.hidden = false;
     pageTitle.textContent = "选择背诵单元";
-    wordCount.textContent = units.length + " units";
+    wordCount.textContent = units.length + " units · " + totalStarredCount() + " starred";
     homeBtn.disabled = true;
     toggleChineseBtn.textContent = "隐藏中文";
     toggleChineseBtn.setAttribute("aria-pressed", "false");
     allBlindBtn.setAttribute("aria-pressed", "false");
     starredBlindBtn.setAttribute("aria-pressed", "false");
     const totalWords = units.reduce((sum, unit) => sum + unit.words.length, 0);
-    summaryText.textContent = "共 " + units.length + " 个单元，" + totalWords + " 个词。点击任意 Unit 开始点读背诵。";
+    summaryText.textContent = "共 " + units.length + " 个单元，" + totalWords + " 个词；当前已标记 " + totalStarredCount() + " 个星标词。点击下方入口开始学习。";
     unitGrid.innerHTML = "";
     const fragment = document.createDocumentFragment();
+    const starredNode = unitTemplate.content.cloneNode(true);
+    const starredCard = starredNode.querySelector(".unit-card");
+    starredCard.classList.add("starred-collection-card");
+    starredNode.querySelector(".unit-title").textContent = "星标词汇合集";
+    starredNode.querySelector(".unit-meta").textContent = totalStarredCount() + " starred words · 跨单元汇总";
+    starredCard.addEventListener("click", function () { location.hash = "starred"; });
+    fragment.appendChild(starredNode);
     units.forEach((unit) => {
       const node = unitTemplate.content.cloneNode(true);
       const card = node.querySelector(".unit-card");
       node.querySelector(".unit-title").textContent = label(unit);
-      node.querySelector(".unit-meta").textContent = unit.words.length + " words";
+      node.querySelector(".unit-meta").textContent = unit.words.length + " words · " + starredCount(unit) + " starred";
       card.addEventListener("click", function () { location.hash = "unit-" + unit.unit; });
       fragment.appendChild(node);
     });
@@ -217,7 +245,9 @@
     if (!list.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
-      empty.textContent = "没有找到匹配的单词";
+      empty.textContent = currentView === "starred"
+        ? "还没有星标词汇，请返回单元列表并点击 ☆ 标记不熟的单词。"
+        : "没有找到匹配的单词";
       wordGrid.appendChild(empty);
       return;
     }
@@ -229,7 +259,9 @@
       const wordButton = node.querySelector(".word-text");
       const starButton = node.querySelector(".star-button");
       card.dataset.wordIndex = String(index);
-      node.querySelector(".word-no").textContent = word.no;
+      node.querySelector(".word-no").textContent = word.sourceUnit
+        ? "U" + word.sourceUnit.unit + " · " + word.no
+        : word.no;
       wordButton.textContent = word.word;
       node.querySelector(".phonetic").textContent = word.phonetic || "";
       node.querySelector(".meaning").textContent = word.meaning || "";
@@ -243,7 +275,11 @@
       starButton.setAttribute("aria-pressed", String(isStarred(word)));
       playButton.addEventListener("click", function () { stopSpeaking(); speak(word, card); });
       wordButton.addEventListener("click", function () { stopSpeaking(); speak(word, card); });
-      starButton.addEventListener("click", function () { setStarred(word, !isStarred(word)); });
+      starButton.addEventListener("click", function () {
+        const nextStarred = !isStarred(word);
+        setStarred(word, nextStarred);
+        if (currentView === "starred" && !nextStarred) renderStarredCollection();
+      });
       fragment.appendChild(node);
     });
     wordGrid.appendChild(fragment);
@@ -254,6 +290,7 @@
     if (!unit) { renderHome(); return; }
     stopSpeaking();
     currentUnit = unit;
+    currentView = "unit";
     filteredWords = unit.words.slice();
     mode = "study";
     homeView.hidden = true;
@@ -273,9 +310,37 @@
     window.scrollTo(0, 0);
   }
 
+  function renderStarredCollection() {
+    stopSpeaking();
+    currentUnit = {
+      unit: "starred",
+      title: "星标词汇合集",
+      words: starredEntries()
+    };
+    currentView = "starred";
+    filteredWords = currentUnit.words.slice();
+    mode = "study";
+    homeView.hidden = true;
+    unitView.hidden = false;
+    blindTestView.hidden = true;
+    wordGrid.hidden = false;
+    homeBtn.disabled = false;
+    searchInput.disabled = false;
+    playAllBtn.disabled = false;
+    toggleChineseBtn.disabled = false;
+    pageTitle.textContent = currentUnit.title;
+    updateWordCount();
+    searchInput.value = "";
+    allBlindBtn.setAttribute("aria-pressed", "false");
+    starredBlindBtn.setAttribute("aria-pressed", "false");
+    renderWords(filteredWords);
+    window.scrollTo(0, 0);
+  }
+
   function applyRoute() {
     const match = location.hash.match(/^#unit-(\d+)$/);
     if (match) renderUnit(Number(match[1]));
+    else if (location.hash === "#starred") renderStarredCollection();
     else renderHome();
   }
 

@@ -77,7 +77,19 @@ main { width: min(1160px, 100%); margin: 0 auto; padding: 18px clamp(14px, 3vw, 
   text-align: left;
   box-shadow: 0 8px 24px rgba(23, 32, 41, 0.06);
 }
+.starred-collection-card {
+  border-color: #d8a156;
+  background: linear-gradient(145deg, #fffaf0, #fff3df);
+}
+.starred-collection-card:hover {
+  border-color: #bd6c24;
+  box-shadow: 0 10px 28px rgba(189, 108, 36, 0.18);
+}
 .unit-card:hover { border-color: #216b64; box-shadow: 0 10px 28px rgba(33, 107, 100, 0.16); }
+.unit-card.starred-collection-card:hover {
+  border-color: #bd6c24;
+  box-shadow: 0 10px 28px rgba(189, 108, 36, 0.18);
+}
 .unit-title { font-size: 24px; font-weight: 850; line-height: 1.1; }
 .unit-meta { color: #6b5b47; font-size: 14px; font-weight: 700; }
 
