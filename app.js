@@ -47,6 +47,7 @@
   const STAR_STORAGE_KEY = "emma-listening-vocab-stars";
   const SEQUENCE_DELAY_MS = 2000;
   let sequenceTimer = null;
+  let blindAutoplayTimer = null;
   let blindMode = "all";
   let starredWords = loadStarredWords();
 
@@ -162,6 +163,8 @@
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     if (sequenceTimer) window.clearTimeout(sequenceTimer);
     sequenceTimer = null;
+    if (blindAutoplayTimer) window.clearTimeout(blindAutoplayTimer);
+    blindAutoplayTimer = null;
     playQueue = [];
     queueIndex = 0;
     if (currentCard) currentCard.classList.remove("is-playing");
@@ -430,7 +433,10 @@
     blindExpansion.textContent = word.expansion ? "拓展：" + word.expansion : "";
     masteredBtn.textContent = blindMode === "starred" ? "会了，取消星标" : "会了，下一个";
     blindHint.textContent = "先听音频，在心里想中文意思；不确定时再显示答案。";
-    window.setTimeout(function () { speak(word, null); }, 120);
+    blindAutoplayTimer = window.setTimeout(function () {
+      blindAutoplayTimer = null;
+      speak(word, null);
+    }, 120);
   }
 
   function startBlindTest(nextMode) {
@@ -439,7 +445,7 @@
     mode = "blind";
     blindMode = nextMode || "all";
     const sourceWords = blindMode === "starred"
-      ? currentView === "starred" ? starredEntries() : currentUnit.words.filter(isStarred)
+      ? currentView === "starred" ? starredEntries() : currentUnit.words.filter(function (word) { return isStarred(word); })
       : currentUnit.words;
     blindQueue = shuffleWords(sourceWords);
     blindIndex = 0;
