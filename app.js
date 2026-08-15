@@ -395,7 +395,9 @@
     const word = currentBlindWord();
     if (!word) {
       const noStarredWords = blindMode === "starred" && blindQueue.length === 0;
-      blindProgress.textContent = noStarredWords ? "暂无星标词汇" : "本单元已完成";
+      blindProgress.textContent = noStarredWords
+        ? "暂无星标词汇"
+        : blindMode === "starred" && currentView === "starred" ? "星标合集已完成" : "本单元已完成";
       blindPlayBtn.disabled = true;
       markUnknownBtn.disabled = true;
       masteredBtn.disabled = true;
@@ -405,8 +407,10 @@
       blindWord.textContent = "完成";
       blindPhonetic.textContent = "";
       blindMeaning.textContent = noStarredWords
-        ? "请先回到单词列表，点击☆标记不熟的单词。"
-        : "这一轮盲听测试结束了，可以重新打乱再练一遍。";
+        ? "请先回到词汇列表，点击☆标记不熟的单词。"
+        : blindMode === "starred" && currentView === "starred"
+          ? "这一轮星标词汇已完成，可以重新打乱再练一遍。"
+          : "这一轮盲听测试结束了，可以重新打乱再练一遍。";
       blindExpansion.textContent = "";
       blindHint.textContent = noStarredWords
         ? "星标会保存在当前浏览器中，不需要登录。"
@@ -434,10 +438,14 @@
     stopSpeaking();
     mode = "blind";
     blindMode = nextMode || "all";
-    const sourceWords = blindMode === "starred" ? currentUnit.words.filter(isStarred) : currentUnit.words;
+    const sourceWords = blindMode === "starred"
+      ? currentView === "starred" ? starredEntries() : currentUnit.words.filter(isStarred)
+      : currentUnit.words;
     blindQueue = shuffleWords(sourceWords);
     blindIndex = 0;
-    blindTitle.textContent = label(currentUnit) + (blindMode === "starred" ? " 星标盲听" : " 全部盲听");
+    blindTitle.textContent = blindMode === "starred"
+      ? (currentView === "starred" ? "星标词汇合集 · 盲听" : label(currentUnit) + " · 星标盲听") + "（共 " + sourceWords.length + " 个）"
+      : label(currentUnit) + " · 全部盲听";
     blindTestView.hidden = false;
     wordGrid.hidden = true;
     allBlindBtn.setAttribute("aria-pressed", String(blindMode === "all"));
