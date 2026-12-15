@@ -28,5 +28,10 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/assessment.js": {
+      "includeFiles": "units-data.js"
+    }
+  }
 }

@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
   <title>Emma's 听力真题词汇一本通 - 点读库</title>
   <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./assessment.css?v=1">
 </head>
 <body>
   <header class="topbar">
@@ -13,7 +15,11 @@
       <p class="eyebrow">Emma's 听力真题词汇一本通</p>
       <h1 id="pageTitle">选择背诵单元</h1>
     </div>
-    <div id="wordCount" class="count">43 units</div>
+    <nav class="topbar-actions" aria-label="主要导航">
+      <a class="top-nav-link" href="./assessment.html">词汇测试</a>
+      <a class="top-nav-link muted" href="./teacher.html">教师后台</a>
+      <div id="wordCount" class="count">43 units</div>
+    </nav>
   </header>
 
   <main>
@@ -25,6 +31,14 @@
         </div>
         <p id="summaryText"></p>
       </div>
+      <a class="assessment-entry-card" href="./assessment.html">
+        <span class="assessment-entry-icon" aria-hidden="true">♫</span>
+        <span class="assessment-entry-copy">
+          <strong>词汇测试 · Vocabulary Lab</strong>
+          <span>自由练习或输入老师发来的测试链接，练听音辨义。</span>
+        </span>
+        <span class="assessment-entry-action">开始测试 →</span>
+      </a>
       <div id="unitGrid" class="unit-grid"></div>
     </section>
 

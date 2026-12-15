@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <meta name="theme-color" content="#f6f4ef">
+  <title>词汇测试 · Emma's Vocabulary Lab</title>
+  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./assessment.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <a class="home-button home-link" href="./index.html" title="返回单元选择" aria-label="返回单元选择">⌂</a>
+    <div>
+      <p class="eyebrow">Emma's Vocabulary Lab</p>
+      <h1>词汇测试</h1>
+    </div>
+    <nav class="topbar-actions" aria-label="主要导航">
+      <a class="top-nav-link muted" href="./index.html">返回学习</a>
+      <a class="top-nav-link" href="./teacher.html">教师入口</a>
+    </nav>
+  </header>
+
+  <main class="assessment-main">
+    <div id="statusMessage" class="status-message" role="status" aria-live="polite" hidden></div>
+
+    <section id="setupScreen" class="panel">
+      <div class="panel-heading">
+        <p class="eyebrow">Sound → Meaning</p>
+        <h2 id="setupTitle">开始词汇测试</h2>
+        <p id="setupDescription" class="muted-copy">选择单元和练习方式。自由练习只保存在当前页面，不进入教师成绩。</p>
+      </div>
+
+      <form id="joinForm" class="form-stack" hidden>
+        <div class="assignment-summary">
+          <span class="assignment-kicker">老师布置的测试</span>
+          <strong id="assignmentTitle"></strong>
+          <span id="assignmentDetails" class="muted-copy"></span>
+        </div>
+        <label class="field-label" for="studentName">姓名或课堂昵称</label>
+        <input id="studentName" name="studentName" maxlength="80" autocomplete="name" required placeholder="例如：小明">
+        <p class="privacy-note">提交后，老师会看到你填写的姓名或昵称、答案、成绩、用时和播放次数，用于教学反馈。如需更正或删除记录，请联系老师。</p>
+        <button class="primary-button" type="submit">检查音频并开始</button>
+      </form>
+
+      <form id="practiceForm" class="form-stack">
+        <fieldset class="field-group">
+          <legend>选择 Unit</legend>
+          <div id="unitChoices" class="unit-choice-grid"></div>
+        </fieldset>
+        <fieldset class="field-group">
+          <legend>练习方式</legend>
+          <div class="mode-choice-grid">
+            <label class="mode-choice"><input type="radio" name="mode" value="listening" checked><span><strong>听力核心</strong><small>听音选意思为主，也练听音辨词形</small></span></label>
+            <label class="mode-choice"><input type="radio" name="mode" value="mixed"><span><strong>综合练习</strong><small>听觉与视觉四种题型交替</small></span></label>
+            <label class="mode-choice"><input type="radio" name="mode" value="recognition"><span><strong>词义识别</strong><small>看英文或中文选对应单词 / 意思</small></span></label>
+            <label class="mode-choice"><input type="radio" name="mode" value="custom"><span><strong>自选题型</strong><small>自己设置题型数量</small></span></label>
+          </div>
+        </fieldset>
+        <div class="field-row">
+          <label class="field-label" for="questionCount">题量</label>
+          <select id="questionCount" name="questionCount">
+            <option value="10">10 题</option><option value="20" selected>20 题</option><option value="30">30 题</option><option value="50">50 题</option><option value="100">100 题</option>
+          </select>
+        </div>
+        <div id="customCounts" class="custom-count-grid" hidden>
+          <label>听音选意思<input type="number" min="0" max="100" value="20" data-question-type="audio_meaning"></label>
+          <label>听音选单词<input type="number" min="0" max="100" value="0" data-question-type="audio_word"></label>
+          <label>看中文选单词<input type="number" min="0" max="100" value="0" data-question-type="meaning_word"></label>
+          <label>看英文选意思<input type="number" min="0" max="100" value="0" data-question-type="word_meaning"></label>
+        </div>
+        <div class="audio-check-box">
+          <strong>开始前先检查音量</strong>
+          <span>点下面的按钮试听测试音，不计入题目和成绩。</span>
+          <button id="audioCheckButton" class="secondary-button" type="button">▶ 播放测试音</button>
+        </div>
+        <button class="primary-button" type="submit">开始自由练习</button>
+      </form>
+    </section>
+
+    <section id="questionScreen" class="panel question-screen" hidden>
+      <div class="question-topline">
+        <span id="questionProgress" class="question-progress"></span>
+        <span id="questionTimer" class="question-timer" hidden></span>
+      </div>
+      <div class="progress-track"><span id="progressBar"></span></div>
+      <div id="questionPrompt" class="question-prompt"></div>
+      <button id="questionPlayButton" class="listen-button" type="button" hidden>▶ 播放单词 <span id="playCount"></span></button>
+      <div id="optionList" class="option-list" role="group" aria-label="答案选项"></div>
+      <p id="questionHint" class="muted-copy question-hint" aria-live="polite"></p>
+      <div class="question-actions">
+        <button id="quitButton" class="text-button" type="button">退出测试</button>
+        <button id="skipButton" class="secondary-button" type="button" hidden>跳过本题</button>
+        <button id="nextButton" class="primary-button" type="button" disabled>确认并继续</button>
+      </div>
+    </section>
+
+    <section id="resultScreen" class="panel result-screen" hidden>
+      <p class="eyebrow">测试完成</p>
+      <h2 id="resultTitle">本轮结果</h2>
+      <div class="result-score"><strong id="resultScore">—</strong><span id="resultSubline"></span></div>
+      <div id="resultStats" class="result-stats"></div>
+      <p id="resultVisibilityNote" class="muted-copy"></p>
+      <div id="mistakeReview" class="mistake-review" hidden></div>
+      <div class="result-actions">
+        <button id="restartButton" class="primary-button" type="button">再练一轮</button>
+        <a class="secondary-button link-button" href="./index.html">返回学习</a>
+      </div>
+    </section>
+
+    <p class="assessment-footnote">词汇测试用于日常学习反馈，不用于高风险考试或身份核验。</p>
+  </main>
+  <audio id="assessmentAudio" preload="auto"></audio>
+  <script src="./units-data.js?v=7"></script>
+  <script src="./lib/quiz.js?v=1"></script>
+  <script src="./assessment.js?v=1"></script>
+</body>
+</html>

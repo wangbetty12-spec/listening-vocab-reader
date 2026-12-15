@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <meta name="theme-color" content="#f6f4ef">
+  <title>教师后台 · Emma's Vocabulary Lab</title>
+  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./assessment.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <a class="home-button home-link" href="./index.html" title="返回学习" aria-label="返回学习">⌂</a>
+    <div><p class="eyebrow">Emma's Vocabulary Lab</p><h1>教师后台</h1></div>
+    <nav class="topbar-actions" aria-label="主要导航">
+      <a class="top-nav-link muted" href="./index.html">学习页面</a>
+      <a class="top-nav-link muted" href="./assessment.html">学生测试</a>
+    </nav>
+  </header>
+
+  <main class="assessment-main teacher-main">
+    <div id="teacherStatus" class="status-message" role="status" aria-live="polite" hidden></div>
+    <section id="loginPanel" class="panel login-panel">
+      <div class="panel-heading"><p class="eyebrow">Teacher access</p><h2>教师登录</h2><p class="muted-copy">仅授权教师账号可以查看学生答题数据。</p></div>
+      <form id="loginForm" class="form-stack">
+        <label class="field-label" for="teacherEmail">邮箱</label>
+        <input id="teacherEmail" type="email" autocomplete="username" required>
+        <label class="field-label" for="teacherPassword">密码</label>
+        <input id="teacherPassword" type="password" autocomplete="current-password" required>
+        <button class="primary-button" type="submit">登录</button>
+      </form>
+    </section>
+
+    <section id="dashboardPanel" hidden>
+      <div class="dashboard-heading"><div><p class="eyebrow">Emma's Vocabulary Lab</p><h2>测试任务</h2></div><button id="logoutButton" class="secondary-button" type="button">退出登录</button></div>
+      <div class="dashboard-grid">
+        <section class="panel create-panel">
+          <div class="panel-heading"><p class="eyebrow">布置新任务</p><h3>创建词汇测试</h3><p class="muted-copy">先预览题目，再发布链接。学生成绩会独立保存。</p></div>
+          <form id="assignmentForm" class="form-stack">
+            <label class="field-label" for="assignmentTitleInput">任务名称</label>
+            <input id="assignmentTitleInput" maxlength="120" required placeholder="例如：Unit 1 听力词汇小测">
+            <fieldset class="field-group"><legend>测试范围</legend><div id="teacherUnitChoices" class="unit-choice-grid"></div></fieldset>
+            <label class="field-label" for="assignmentMode">题型模式</label>
+            <select id="assignmentMode"><option value="listening">听力核心 · 70% 听音选义 + 30% 听音选词</option><option value="mixed">综合 · 四种题型</option><option value="recognition">词义识别 · 看词 / 看义选答案</option><option value="custom">自选题型数量</option></select>
+            <label class="field-label" for="assignmentQuestionCount">题量</label>
+            <select id="assignmentQuestionCount"><option value="10">10 题</option><option value="20" selected>20 题</option><option value="30">30 题</option><option value="50">50 题</option><option value="100">100 题</option></select>
+            <div id="teacherCustomCounts" class="custom-count-grid" hidden>
+              <label>听音选意思<input type="number" min="0" max="100" value="8" data-question-type="audio_meaning"></label>
+              <label>听音选单词<input type="number" min="0" max="100" value="4" data-question-type="audio_word"></label>
+              <label>看中文选单词<input type="number" min="0" max="100" value="4" data-question-type="meaning_word"></label>
+              <label>看英文选意思<input type="number" min="0" max="100" value="4" data-question-type="word_meaning"></label>
+            </div>
+            <div class="field-row teacher-settings-row">
+              <label class="field-label" for="timeLimit">单题限时（秒）<select id="timeLimit"><option value="0">不限时</option><option value="15" selected>15 秒</option><option value="20">20 秒</option><option value="30">30 秒</option></select></label>
+              <label class="field-label" for="maxPlays">每题播放次数<select id="maxPlays"><option value="1">1 次</option><option value="2" selected>2 次</option><option value="3">3 次</option><option value="0">不限次数</option></select></label>
+            </div>
+            <label class="field-label" for="resultVisibility">学生提交后看到</label>
+            <select id="resultVisibility"><option value="score_only">仅看到分数（默认）</option><option value="after_submission">分数和错题解析</option></select>
+            <button class="primary-button" type="submit">生成题目并预览</button>
+          </form>
+          <div id="assignmentPreview" class="assignment-preview" hidden></div>
+        </section>
+        <section class="panel assignment-list-panel">
+          <div class="panel-heading"><p class="eyebrow">历史任务</p><h3>成绩概览</h3></div>
+          <div id="assignmentList" class="assignment-list"><p class="muted-copy">正在加载任务…</p></div>
+        </section>
+      </div>
+      <section id="reportPanel" class="panel report-panel" hidden></section>
+    </section>
+  </main>
+  <script src="./units-data.js?v=7"></script>
+  <script src="./teacher.js?v=1"></script>
+</body>
+</html>
