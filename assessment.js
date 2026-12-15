@@ -196,6 +196,9 @@
   }
 
   function renderQuestion(question, position, total, options, isOfficial) {
+    audio.pause();
+    audio.onended = null;
+    audio.onerror = null;
     stopTimer();
     state.timerDeadline = null;
     state.question = question;
@@ -262,12 +265,30 @@
     byId("nextButton").disabled = state.submitting || !state.audioReady;
   }
 
-  function renderLocalQuestion() {
+  function setupQuestionAudio(question, autoplay = false) {
+    const button = byId("questionPlayButton");
+    button.onclick = null;
+    if (question.promptKind !== "audio") return;
+    const play = () => {
+      if (state.question !== question || state.submitting) return;
+      return playWord({ audioUrl: question.audioUrl }, state.official ? question : null).catch((error) => {
+        if (state.question === question) setMessage(error.message + "，请点击“播放单词”重试。", true);
+      });
+    };
+    button.onclick = play;
+    if (autoplay && (!state.official || state.playCount === 0)) void play();
+  }
+
+  function renderLocalQuestion(autoplay = false) {
     const question = state.practiceQuestions[state.practiceIndex];
-    if (!question) return renderLocalResult();
+    if (!question) {
+      audio.pause();
+      audio.onended = null;
+      return renderLocalResult();
+    }
     renderQuestion(question, state.practiceIndex + 1, state.practiceQuestions.length, question.options, false);
     byId("nextButton").textContent = "确认答案";
-    byId("questionPlayButton").onclick = () => playWord({ word: question.word, audioUrl: question.audioUrl }, null).catch((error) => setMessage(error.message, true));
+    setupQuestionAudio(question, autoplay);
   }
 
   function recordLocalAnswer() {
@@ -307,7 +328,7 @@
         attemptId: state.attemptId, questionId: state.question.id, selectedOptionId, action, requestId
       });
       if (result.finished) return await loadOfficialResult();
-      await loadOfficialQuestion();
+      await loadOfficialQuestion(true);
     } catch (error) {
       state.submitting = false;
       byId("nextButton").disabled = !state.selected || !state.audioReady;
@@ -321,7 +342,7 @@
     }
   }
 
-  async function loadOfficialQuestion() {
+  async function loadOfficialQuestion(autoplay = false) {
     const result = await request("student.current", "GET", null, { attemptId: state.attemptId });
     if (result.finished) return loadOfficialResult();
     state.assignment = state.assignment || { title: result.title || "词汇测试" };
@@ -333,10 +354,10 @@
     state.assignment = state.assignment || { title: result.title };
     const question = { ...result.question, playCount: result.playCount, maxPlays: result.maxPlays, timeLimitSec: result.timeLimitSec, audioEnded: result.audioEnded };
     renderQuestion(question, result.position, result.totalCount, question.options, true);
-    byId("questionPlayButton").onclick = () => playWord({ audioUrl: question.audioUrl }, question).catch((error) => setMessage(error.message, true));
     if (result.deadlineAt) startTimer(new Date(result.deadlineAt).getTime());
     else if (result.remainingSec !== null && result.remainingSec !== undefined) startTimer(Date.now() + Number(result.remainingSec) * 1000);
     else if (question.promptKind !== "audio" && result.timeLimitSec > 0) startTimer(Date.now() + Number(result.timeLimitSec) * 1000);
+    setupQuestionAudio(question, autoplay);
   }
 
   async function loadOfficialResult() {
@@ -414,7 +435,7 @@
     });
     if (!state.feedbackShown) return recordLocalAnswer();
     state.practiceIndex += 1;
-    renderLocalQuestion();
+    renderLocalQuestion(true);
   }
 
   async function startPractice(form) {
@@ -538,7 +559,7 @@
       state.maxPlays = result.maxPlays;
       const question = { ...result.question, playCount: result.playCount, maxPlays: result.maxPlays, timeLimitSec: result.timeLimitSec, audioEnded: result.audioEnded };
       renderQuestion(question, result.position, result.totalCount, question.options, true);
-      byId("questionPlayButton").onclick = () => playWord({ audioUrl: question.audioUrl }, question).catch((error) => setMessage(error.message, true));
+      setupQuestionAudio(question);
       if (result.deadlineAt) startTimer(new Date(result.deadlineAt).getTime());
       return undefined;
     }).catch((error) => {

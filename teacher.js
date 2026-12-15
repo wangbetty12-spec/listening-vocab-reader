@@ -283,7 +283,7 @@
     event.preventDefault();
     status("正在登录…");
     try {
-      await api("teacher.login", "POST", { email: byId("teacherEmail").value, password: byId("teacherPassword").value });
+      await api("teacher.login", "POST", { password: byId("teacherPassword").value });
       byId("teacherPassword").value = "";
       showDashboard();
     } catch (error) { status(error.message, true); }

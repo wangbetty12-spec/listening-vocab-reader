@@ -22,12 +22,10 @@
   <main class="assessment-main teacher-main">
     <div id="teacherStatus" class="status-message" role="status" aria-live="polite" hidden></div>
     <section id="loginPanel" class="panel login-panel">
-      <div class="panel-heading"><p class="eyebrow">Teacher access</p><h2>教师登录</h2><p class="muted-copy">仅授权教师账号可以查看学生答题数据。</p></div>
+      <div class="panel-heading"><p class="eyebrow">Teacher access</p><h2>教师登录</h2><p class="muted-copy">输入你设置的教师密码，查看测试任务和学生成绩。</p></div>
       <form id="loginForm" class="form-stack">
-        <label class="field-label" for="teacherEmail">邮箱</label>
-        <input id="teacherEmail" type="email" autocomplete="username" required>
         <label class="field-label" for="teacherPassword">密码</label>
-        <input id="teacherPassword" type="password" autocomplete="current-password" required>
+        <input id="teacherPassword" type="password" minlength="8" maxlength="256" autocomplete="current-password" required>
         <button class="primary-button" type="submit">登录</button>
       </form>
     </section>
@@ -70,6 +68,6 @@
     </section>
   </main>
   <script src="./units-data.js?v=7"></script>
-  <script src="./teacher.js?v=1"></script>
+  <script src="./teacher.js?v=2"></script>
 </body>
 </html>

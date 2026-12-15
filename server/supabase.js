@@ -18,12 +18,4 @@ function supabaseAdmin() {
   return adminClient;
 }
 
-function publishableKey() {
-  return env("SUPABASE_PUBLISHABLE_KEY", process.env.SUPABASE_ANON_KEY);
-}
-
-function supabaseUrl() {
-  return env("SUPABASE_URL").replace(/\/$/, "");
-}
-
-module.exports = { env, publishableKey, supabaseAdmin, supabaseUrl };
+module.exports = { env, supabaseAdmin };

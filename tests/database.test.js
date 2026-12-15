@@ -11,6 +11,9 @@ test("PostgreSQL migration, timed answer state, idempotency and permissions", as
   await db.exec(`create schema auth; create table auth.users (id uuid primary key);
     create role anon; create role authenticated; create role service_role;`);
   await db.exec(fs.readFileSync(path.join(__dirname, "../supabase/migrations/202612150001_assessments.sql"), "utf8"));
+  const passwordMigration = fs.readFileSync(path.join(__dirname, "../supabase/migrations/202612160001_teacher_password.sql"), "utf8");
+  await db.exec(passwordMigration);
+  await db.exec(passwordMigration); // Additive migration is safe to reapply in a preview project.
   const teacher = "00000000-0000-4000-8000-000000000001";
   await db.query("insert into auth.users (id) values ($1)", [teacher]);
   const assignment = (await db.query(`insert into assessment_assignments
@@ -83,4 +86,23 @@ test("PostgreSQL migration, timed answer state, idempotency and permissions", as
     assert.equal(tables.length, 4);
     assert.ok(tables.every((row) => row.relrowsecurity));
   });
+  await t.test("password teacher needs no Auth user and login rate limits persist in SQL", async () => {
+    await db.query(`insert into assessment_assignments (teacher_id,title) values ($1,'No Auth user required')`, ["00000000-0000-4000-8000-000000000099"]);
+    const key = "a".repeat(64);
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      assert.equal((await rpc("assessment_teacher_login_guard", [key, false])).allowed, true);
+    }
+    const denied = await rpc("assessment_teacher_login_guard", [key, false]);
+    assert.equal(denied.allowed, false);
+    assert.ok(denied.retry_after > 0 && denied.retry_after <= 900);
+    await db.query("update assessment_teacher_login_limits set window_started_at=now()-interval '16 minutes' where key_hash=$1", [key]);
+    assert.equal((await rpc("assessment_teacher_login_guard", [key, false])).allowed, true);
+    await rpc("assessment_teacher_login_guard", [key, true]);
+    assert.equal((await db.query("select count(*)::integer as count from assessment_teacher_login_limits where key_hash=$1", [key])).rows[0].count, 0);
+    const access = (await db.query(`select
+      has_function_privilege('anon','assessment_teacher_login_guard(text,boolean)','EXECUTE') as guard,
+      has_table_privilege('authenticated','assessment_teacher_login_limits','SELECT') as limits`)).rows[0];
+    assert.deepEqual(access, { guard: false, limits: false });
+  });
+
 });

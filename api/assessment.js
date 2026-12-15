@@ -1,7 +1,8 @@
 const crypto = require("node:crypto");
 const { QUESTION_TYPES, generateQuestions, publicQuestion } = require("../lib/quiz");
 const { getWords } = require("../lib/vocabulary");
-const { publishableKey, supabaseAdmin, supabaseUrl } = require("../server/supabase");
+const { supabaseAdmin } = require("../server/supabase");
+const teacherAuth = require("../server/teacher-auth");
 const { clearCookie, cookie, csv, parseCookies, readBody, requestUrl, requireSameOrigin, send, sendCsv } = require("../server/http");
 
 const TEACHER_ACCESS_COOKIE = "emma_teacher_access";
@@ -65,42 +66,17 @@ function teacherQuestion(row) {
   };
 }
 
-async function authRequest(path, method, body, accessToken) {
-  const url = supabaseUrl() + "/auth/v1/" + path;
-  const headers = { apikey: publishableKey(), "Content-Type": "application/json" };
-  if (accessToken) headers.Authorization = "Bearer " + accessToken;
-  const response = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) return { ok: false, data };
-  return { ok: true, data };
+function currentTeacher(req) {
+  const token = parseCookies(req)[teacherAuth.TEACHER_SESSION_COOKIE];
+  return teacherAuth.verifySession(token);
 }
 
-function setTeacherCookies(res, req, session) {
-  const expires = Math.max(60, Number(session.expires_in) || 3600);
-  res.setHeader("Set-Cookie", [
-    cookie(TEACHER_ACCESS_COOKIE, session.access_token, req, expires),
-    cookie(TEACHER_REFRESH_COOKIE, session.refresh_token, req, 60 * 60 * 24 * 14)
-  ]);
-}
-
-async function currentTeacher(req, res) {
-  const cookies = parseCookies(req);
-  let accessToken = cookies[TEACHER_ACCESS_COOKIE];
-  const refreshToken = cookies[TEACHER_REFRESH_COOKIE];
-  if (!accessToken && !refreshToken) return null;
-  let result = accessToken ? await authRequest("user", "GET", null, accessToken) : { ok: false };
-  if (!result.ok && refreshToken) {
-    const refreshed = await authRequest("token?grant_type=refresh_token", "POST", { refresh_token: refreshToken });
-    if (refreshed.ok) {
-      setTeacherCookies(res, req, refreshed.data);
-      accessToken = refreshed.data.access_token;
-      result = await authRequest("user", "GET", null, accessToken);
-    }
-  }
-  if (!result.ok || !result.data.id) return null;
-  const teacherId = process.env.TEACHER_USER_ID;
-  if (!teacherId || result.data.id !== teacherId) return null;
-  return { id: result.data.id, email: result.data.email || "" };
+function clearTeacherCookies(req) {
+  return [
+    clearCookie(teacherAuth.TEACHER_SESSION_COOKIE, req),
+    clearCookie(TEACHER_ACCESS_COOKIE, req),
+    clearCookie(TEACHER_REFRESH_COOKIE, req)
+  ];
 }
 
 async function requireTeacher(req, res) {
@@ -118,18 +94,29 @@ function isTeacherOwned(query, teacherId) {
 }
 
 async function teacherLogin(req, res, body) {
-  const email = String(body.email || "").trim().toLowerCase();
-  const password = String(body.password || "");
-  if (!email || !password || password.length > 256) return send(res, 422, { error: "请填写邮箱和密码" });
-  const result = await authRequest("token?grant_type=password", "POST", { email, password });
-  if (!result.ok || !result.data.access_token) return send(res, 401, { error: "邮箱或密码不正确" });
-  const allowedId = process.env.TEACHER_USER_ID;
-  if (!allowedId || result.data.user?.id !== allowedId) {
-    res.setHeader("Set-Cookie", [clearCookie(TEACHER_ACCESS_COOKIE, req), clearCookie(TEACHER_REFRESH_COOKIE, req)]);
-    return send(res, 403, { error: "此账号没有教师后台权限" });
+  const config = teacherAuth.configuration();
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!password || password.length > 256) return send(res, 422, { error: "请输入教师登录密码" });
+  const key = teacherAuth.loginRateKey(req, config);
+  const db = supabaseAdmin();
+  const { data: limit, error: limitError } = await db.rpc("assessment_teacher_login_guard", { p_key: key, p_reset: false });
+  throwDb(limitError);
+  if (!limit?.allowed) {
+    const retry = Math.max(1, Number(limit?.retry_after) || 900);
+    return send(res, 429, { error: "尝试次数过多，请稍后再试" }, { "Retry-After": String(retry) });
   }
-  setTeacherCookies(res, req, result.data);
-  return send(res, 200, { user: { id: result.data.user.id, email: result.data.user.email } });
+  if (!teacherAuth.matchesPassword(password, config)) {
+    res.setHeader("Set-Cookie", clearTeacherCookies(req));
+    return send(res, 401, { error: "教师密码不正确" });
+  }
+  const { error: resetError } = await db.rpc("assessment_teacher_login_guard", { p_key: key, p_reset: true });
+  throwDb(resetError);
+  const token = teacherAuth.issueSession();
+  res.setHeader("Set-Cookie", [
+    cookie(teacherAuth.TEACHER_SESSION_COOKIE, token, req, teacherAuth.TEACHER_SESSION_SECONDS),
+    clearCookie(TEACHER_ACCESS_COOKIE, req), clearCookie(TEACHER_REFRESH_COOKIE, req)
+  ]);
+  return send(res, 200, { user: { id: config.teacherId } });
 }
 
 async function createAssignment(req, res, teacher, body) {
@@ -537,7 +524,7 @@ async function handler(req, res) {
 
     if (action === "teacher.login" && req.method === "POST") return await teacherLogin(req, res, body);
     if (action === "teacher.logout" && req.method === "POST") {
-      res.setHeader("Set-Cookie", [clearCookie(TEACHER_ACCESS_COOKIE, req), clearCookie(TEACHER_REFRESH_COOKIE, req)]);
+      res.setHeader("Set-Cookie", clearTeacherCookies(req));
       return send(res, 200, { ok: true });
     }
     if (action === "teacher.me" && req.method === "GET") {
@@ -571,7 +558,7 @@ async function handler(req, res) {
     return send(res, 404, { error: "找不到这个接口" });
   } catch (error) {
     const status = error.status || (error.message === "origin_forbidden" ? 403 : error.message === "server_configuration_missing" ? 503 : /teacher_auth_required|student_session_required|student_session_expired/.test(error.message) ? 401 : 500);
-    const publicMessage = status === 503 ? "测评服务尚未配置" : status === 401 ? "请重新登录或重新进入测试" : status === 403 ? "没有权限访问" : error.message === "play_limit_reached" ? "本题播放次数已用完" : error.message === "timer_not_expired" ? "本题时间还未结束" : error.message === "question_order_conflict" ? "答题顺序已变化，请刷新页面" : error.message === "invalid_option" ? "选项无效，请重新作答" : /audio_not_ready|audio_not_started/.test(error.message) ? "请先完整播放一次音频再确认答案" : "请求没有完成，请重试";
+    const publicMessage = error.message === "teacher_password_not_configured" ? "请先设置至少 8 位的教师登录密码" : status === 503 ? "测评服务尚未配置" : status === 401 ? "请重新登录或重新进入测试" : status === 403 ? "没有权限访问" : error.message === "play_limit_reached" ? "本题播放次数已用完" : error.message === "timer_not_expired" ? "本题时间还未结束" : error.message === "question_order_conflict" ? "答题顺序已变化，请刷新页面" : error.message === "invalid_option" ? "选项无效，请重新作答" : /audio_not_ready|audio_not_started/.test(error.message) ? "请先完整播放一次音频再确认答案" : "请求没有完成，请重试";
     return send(res, status, { error: publicMessage });
   }
 }

@@ -4,8 +4,8 @@
 
 ## 词汇测试
 
-- `/assessment.html` 提供本地自由练习，也接收老师布置的正式测试链接。
-- `/teacher.html` 是需要教师账号的后台，可预览并发布任务、查看学生成绩和逐题记录、导出 CSV。
+- `/assessment.html` 提供本地自由练习，也接收老师布置的正式测试链接。点击下一题时，听力题自动播放一次音频；视觉题不播放答案。
+- `/teacher.html` 是使用独立教师密码登录的后台；学生界面不显示此入口。可预览并发布任务、查看学生成绩和逐题记录、导出 CSV。
 - 正式任务通过 `/api/assessment` 保存数据；数据库结构在 `supabase/migrations/`。
 - Supabase / Vercel 预览环境配置步骤见 [`docs/assessment-setup.md`](docs/assessment-setup.md)。没有配置服务凭据时，正式任务会提示暂不可用；自由练习仍可使用。
 

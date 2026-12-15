@@ -22,7 +22,7 @@
 ### Proposed architecture
 
 - **Web/API host:** keep the current Vercel project and add Node.js functions in `api/`; Vercel documents Node.js functions in the `/api` directory ([Vercel Functions](https://vercel.com/docs/functions/runtimes/node-js)).
-- **Database and teacher authentication:** use Supabase Postgres and Supabase Auth behind the Vercel API. Do not expose a secret/service-role key in browser code; Supabase documents that these keys bypass RLS and must remain server-side ([Supabase data security](https://supabase.com/docs/guides/database/secure-data)).
+- **Database and teacher authentication:** use Supabase Postgres behind the Vercel API, with a single server-configured teacher password and signed expiring cookies. Do not expose a secret/service-role key in browser code; Supabase documents that these keys bypass RLS and must remain server-side ([Supabase data security](https://supabase.com/docs/guides/database/secure-data)).
 - **Database migration:** add a versioned SQL migration for assignments, immutable assignment questions, attempts, answer records, and student sessions. RLS is enabled; public clients receive no table access. Server functions validate teacher ownership or the student session before making service-role queries.
 - **Student identity:** first release asks for name or classroom nickname and labels the record as unverified. Names do not become authentication credentials and are not auto-merged across tasks. Reliable longitudinal identity and rosters remain P1.
 - **Testing and preview:** keep main and production untouched. Add unit tests for deterministic allocation, distractor validation, scoring, and CSV escaping; run a preview with fake students. Full live persistence requires a separate Supabase project and preview-only environment variables.
@@ -32,9 +32,9 @@
 Create `.env.example` with names only; never commit credentials:
 
 - `SUPABASE_URL`
-- `SUPABASE_PUBLISHABLE_KEY` (or legacy `SUPABASE_ANON_KEY`, depending on project key settings)
 - `SUPABASE_SECRET_KEY` (legacy `SUPABASE_SERVICE_ROLE_KEY` is also supported but must stay server-side)
-- `TEACHER_USER_ID` (allowlist for the single Emma teacher account)
+- `TEACHER_PASSWORD` (required; server only, no default password)
+- `TEACHER_USER_ID` (optional legacy setting; preserve if already used for assignment ownership)
 - `APP_BASE_URL` (allowed origin for state-changing API requests; set it to the preview origin)
 
 No production environment variables are currently available in this checkout. No managed database project, auth user, or paid service will be created as part of local coding.
@@ -61,7 +61,7 @@ No production environment variables are currently available in this checkout. No
 - The four P0 question types render the correct prompt modality, especially hiding the target spelling in audio-to-meaning items.
 - Official submissions are scored and persisted by the server; refreshing does not change questions or discard saved answers; the public response contains no correct answer before permitted release.
 - Teachers can create/publish a task, open a separate-browser student attempt, inspect its score and per-question record, and export CSV.
-- Teacher routes and exports require the allowlisted teacher session; student endpoints require the attempt session.
+- Teacher routes and exports require the server-verified signed teacher session; student endpoints require the attempt session.
 - Test using fictional names only. Do not deploy to production or run a production migration in this phase.
 
 ## Product defaults from the PRD
@@ -71,3 +71,10 @@ No production environment variables are currently available in this checkout. No
 - Official result visibility defaults to score only; teacher can allow post-submission answers.
 - Start with unverified classroom names; provide per-student codes/links and class rosters in P1.
 - Keep free practice local and separate from official scores.
+
+## 2026-12-16 requested updates
+
+- Advancing to an audio question autoplays once in free practice and formal assessment. The same play counter and first-audio-end timer are used. Visual questions, refresh and retry recovery do not autoplay.
+- The teacher dashboard remains at `/teacher.html`; public home/student pages no longer link to it.
+- Teacher sign-in accepts one server-configured password, with signed expiring HttpOnly sessions and persistent login throttling. Supabase Auth email accounts are no longer used.
+- Apply the additive `202612160001_teacher_password.sql` migration after the original migration. It removes the dependency on an Auth user while preserving legacy ownership if `TEACHER_USER_ID` is retained.
