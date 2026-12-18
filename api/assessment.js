@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
-const { QUESTION_TYPES, generateQuestions, publicQuestion } = require("../lib/quiz");
+const { generateQuestions, publicQuestion } = require("../lib/quiz");
 const { getWords } = require("../lib/vocabulary");
-const { supabaseAdmin } = require("../server/supabase");
+const store = require("../server/assessment-store");
 const teacherAuth = require("../server/teacher-auth");
 const { clearCookie, cookie, csv, parseCookies, readBody, requestUrl, requireSameOrigin, send, sendCsv } = require("../server/http");
 
@@ -27,16 +27,10 @@ function shuffled(items) {
   return result;
 }
 
-function throwDb(error) {
-  if (error) {
-    const message = String(error.message || "");
-    if (/play_limit_reached|timer_not_expired|question_order_conflict|invalid_option|attempt_closed|attempt_complete|audio_not_ready|audio_not_started/.test(message)) {
-      const mapped = new Error(message.match(/play_limit_reached|timer_not_expired|question_order_conflict|invalid_option|attempt_closed|attempt_complete|audio_not_ready|audio_not_started/)[0]);
-      mapped.status = 409;
-      throw mapped;
-    }
-    throw new Error("database_request_failed");
-  }
+function fail(code, status) {
+  const error = new Error(code);
+  error.status = status;
+  throw error;
 }
 
 function safeQuestionRow(row) {
@@ -81,26 +75,20 @@ function clearTeacherCookies(req) {
 
 async function requireTeacher(req, res) {
   const teacher = await currentTeacher(req, res);
-  if (!teacher) {
-    const error = new Error("teacher_auth_required");
-    error.status = 401;
-    throw error;
-  }
+  if (!teacher) fail("teacher_auth_required", 401);
   return teacher;
 }
 
-function isTeacherOwned(query, teacherId) {
-  return query.eq("teacher_id", teacherId);
+function owns(assignment, teacherId) {
+  return assignment && assignment.teacher_id === teacherId;
 }
 
 async function teacherLogin(req, res, body) {
   const config = teacherAuth.configuration();
   const password = typeof body.password === "string" ? body.password : "";
   if (!password || password.length > 256) return send(res, 422, { error: "请输入教师登录密码" });
-  const key = teacherAuth.loginRateKey(req, config);
-  const db = supabaseAdmin();
-  const { data: limit, error: limitError } = await db.rpc("assessment_teacher_login_guard", { p_key: key, p_reset: false });
-  throwDb(limitError);
+  const rateKey = teacherAuth.loginRateKey(req, config);
+  const limit = await store.loginRateGuard(rateKey, false);
   if (!limit?.allowed) {
     const retry = Math.max(1, Number(limit?.retry_after) || 900);
     return send(res, 429, { error: "尝试次数过多，请稍后再试" }, { "Retry-After": String(retry) });
@@ -109,8 +97,7 @@ async function teacherLogin(req, res, body) {
     res.setHeader("Set-Cookie", clearTeacherCookies(req));
     return send(res, 401, { error: "教师密码不正确" });
   }
-  const { error: resetError } = await db.rpc("assessment_teacher_login_guard", { p_key: key, p_reset: true });
-  throwDb(resetError);
+  await store.loginRateGuard(rateKey, true);
   const token = teacherAuth.issueSession();
   res.setHeader("Set-Cookie", [
     cookie(teacherAuth.TEACHER_SESSION_COOKIE, token, req, teacherAuth.TEACHER_SESSION_SECONDS),
@@ -136,18 +123,24 @@ async function createAssignment(req, res, teacher, body) {
   if (!Number.isInteger(config.time_limit_sec) || config.time_limit_sec < 0 || config.time_limit_sec > 120) return send(res, 422, { error: "单题限时需为 0–120 秒的整数" });
   if (!Number.isInteger(config.max_plays) || config.max_plays < 0 || config.max_plays > 10) return send(res, 422, { error: "每题播放次数需为 0–10 的整数" });
   let questions;
-  try { questions = generateQuestions(getWords(unitNumbers), config); }
-  catch (error) { return send(res, error.code === "INSUFFICIENT_QUESTIONS" ? 422 : 400, { error: error.message }); }
+  try {
+    questions = generateQuestions(getWords(unitNumbers), config);
+  } catch (error) {
+    return send(res, error.code === "INSUFFICIENT_QUESTIONS" ? 422 : 400, { error: error.message });
+  }
 
-  const db = supabaseAdmin();
-  const { data: assignment, error: assignmentError } = await db.from("assessment_assignments").insert({
+  const assignment = {
+    id: crypto.randomUUID(),
     teacher_id: teacher.id,
     title,
     status: "draft",
     settings: config,
-    question_count: questions.length
-  }).select("id,title,status,settings,question_count,created_at").single();
-  throwDb(assignmentError);
+    question_count: questions.length,
+    created_at: new Date().toISOString(),
+    published_at: null,
+    closed_at: null,
+    token_hash: null
+  };
   const rows = questions.map((question) => ({
     assignment_id: assignment.id,
     id: question.id,
@@ -164,109 +157,74 @@ async function createAssignment(req, res, teacher, body) {
     options: question.options.map(({ id, label }) => ({ id, label })),
     correct_option_id: question.correctOptionId
   }));
-  const { error: questionsError } = await db.from("assessment_questions").insert(rows);
-  if (questionsError) {
-    await db.from("assessment_assignments").delete().eq("id", assignment.id).eq("teacher_id", teacher.id);
-    throwDb(questionsError);
-  }
+  await store.createAssignment(assignment, rows);
   return send(res, 201, {
     assignment,
-    preview: questions.map((question) => ({ ...question, correctAnswer: question.options.find((option) => option.isCorrect)?.label || "" }))
+    preview: questions.map((question) => ({
+      ...question,
+      correctAnswer: question.options.find((option) => option.isCorrect)?.label || ""
+    }))
   });
 }
 
 async function publishAssignment(req, res, teacher, body) {
   const id = String(body.assignmentId || "");
   if (!id) return send(res, 422, { error: "任务编号缺失" });
-  const db = supabaseAdmin();
-  const { data: assignment, error: readError } = await isTeacherOwned(
-    db.from("assessment_assignments").select("id,status,question_count").eq("id", id), teacher.id
-  ).maybeSingle();
-  throwDb(readError);
-  if (!assignment) return send(res, 404, { error: "任务不存在" });
-  if (assignment.status !== "draft" || assignment.question_count < 1) return send(res, 409, { error: "任务状态不允许发布" });
-  const { count, error: countError } = await db.from("assessment_questions").select("id", { count: "exact", head: true }).eq("assignment_id", id);
-  throwDb(countError);
-  if (count !== assignment.question_count) return send(res, 409, { error: "题目快照未完整保存，暂时无法发布" });
   const token = randomToken(32);
-  const { data: updated, error: updateError } = await isTeacherOwned(
-    db.from("assessment_assignments").update({ status: "published", token_hash: hash(token), published_at: new Date().toISOString() }).eq("id", id).eq("status", "draft").select("id"), teacher.id
-  );
-  throwDb(updateError);
-  if (!updated?.length) return send(res, 409, { error: "任务状态已变化，请刷新后重试" });
+  await store.publishAssignment(id, teacher.id, hash(token), new Date().toISOString());
   return send(res, 200, { status: "published", token });
 }
 
 async function rotateAssignmentLink(req, res, teacher, body) {
   const id = String(body.assignmentId || "");
   if (!id) return send(res, 422, { error: "任务编号缺失" });
-  const db = supabaseAdmin();
   const token = randomToken(32);
-  const { data, error } = await isTeacherOwned(
-    db.from("assessment_assignments").update({ token_hash: hash(token) }).eq("id", id).eq("status", "published").select("id"), teacher.id
-  );
-  throwDb(error);
-  if (!data?.length) return send(res, 404, { error: "进行中的任务不存在" });
+  await store.rotateAssignmentLink(id, teacher.id, hash(token));
   return send(res, 200, { token });
 }
 
 async function listAssignments(req, res, teacher) {
-  const db = supabaseAdmin();
-  const { data: assignments, error } = await isTeacherOwned(
-    db.from("assessment_assignments").select("id,title,status,settings,question_count,created_at,published_at,closed_at").order("created_at", { ascending: false }), teacher.id
-  );
-  throwDb(error);
-  const ids = (assignments || []).map((item) => item.id);
-  let attempts = [];
-  if (ids.length) {
-    const { data, error: attemptError } = await db.from("assessment_attempts")
-      .select("assignment_id,status,score,student_name").in("assignment_id", ids);
-    throwDb(attemptError);
-    attempts = data || [];
-  }
-  const grouped = new Map();
-  for (const attempt of attempts) {
-    const item = grouped.get(attempt.assignment_id) || { attempts: 0, completed: 0, scores: [] };
-    item.attempts += 1;
-    if (attempt.status === "submitted") { item.completed += 1; item.scores.push(Number(attempt.score)); }
-    grouped.set(attempt.assignment_id, item);
-  }
-  return send(res, 200, { assignments: assignments.map((assignment) => {
-    const stats = grouped.get(assignment.id) || { attempts: 0, completed: 0, scores: [] };
-    return { ...assignment, attempts: stats.attempts, completed: stats.completed, averageScore: stats.scores.length ? stats.scores.reduce((a, b) => a + b, 0) / stats.scores.length : null };
-  }) });
+  const assignments = (await store.listAssignments()).filter((item) => owns(item, teacher.id));
+  const result = await Promise.all(assignments.map(async (assignment) => {
+    const attempts = await store.listAttempts(assignment.id);
+    const submitted = attempts.filter((attempt) => attempt.status === "submitted");
+    const scores = submitted.map((attempt) => Number(attempt.score));
+    return {
+      ...assignment,
+      attempts: attempts.length,
+      completed: submitted.length,
+      averageScore: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null
+    };
+  }));
+  return send(res, 200, { assignments: result });
+}
+
+function publicAttempt(attempt) {
+  const {
+    session_hash, session_expires_at, session_expires_at_ms, started_at_ms,
+    question_order, option_order, current_position, current_play_count,
+    current_presented_at, current_presented_at_ms, current_audio_ended_at,
+    current_audio_ended_at_ms, current_deadline_at, current_deadline_at_ms,
+    ...publicFields
+  } = attempt;
+  return {
+    ...publicFields,
+    answers: (attempt.answers || []).map(({ idempotency_hash, ...answer }) => answer)
+  };
 }
 
 async function teacherDetail(req, res, teacher, id) {
-  const db = supabaseAdmin();
-  const { data: assignment, error } = await isTeacherOwned(
-    db.from("assessment_assignments").select("id,title,status,settings,question_count,created_at,published_at,closed_at").eq("id", id), teacher.id
-  ).maybeSingle();
-  throwDb(error);
-  if (!assignment) return send(res, 404, { error: "任务不存在" });
-  const [questionResult, attemptResult] = await Promise.all([
-    db.from("assessment_questions").select("*").eq("assignment_id", id).order("position"),
-    db.from("assessment_attempts").select("id,assignment_id,student_name,identity_status,status,current_position,correct_count,total_count,score,duration_ms,started_at,submitted_at").eq("assignment_id", id).order("started_at", { ascending: false })
+  const assignment = await store.getAssignment(id);
+  if (!owns(assignment, teacher.id)) return send(res, 404, { error: "任务不存在" });
+  const [questions, attempts] = await Promise.all([
+    store.getQuestions(id),
+    store.listAttempts(id)
   ]);
-  throwDb(questionResult.error);
-  throwDb(attemptResult.error);
-  const attemptIds = (attemptResult.data || []).map((attempt) => attempt.id);
-  let answers = [];
-  if (attemptIds.length) {
-    const answerResult = await db.from("assessment_answers").select("attempt_id,question_id,selected_option_id,result_status,is_correct,response_ms,play_count,submitted_at").in("attempt_id", attemptIds);
-    throwDb(answerResult.error);
-    answers = answerResult.data || [];
-  }
-  const answerMap = new Map();
-  for (const answer of answers) {
-    const current = answerMap.get(answer.attempt_id) || [];
-    current.push(answer);
-    answerMap.set(answer.attempt_id, current);
-  }
+  attempts.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
   return send(res, 200, {
     assignment,
-    questions: (questionResult.data || []).map(teacherQuestion),
-    attempts: (attemptResult.data || []).map((attempt) => ({ ...attempt, answers: answerMap.get(attempt.id) || [] }))
+    questions: questions.map(teacherQuestion),
+    attempts: attempts.map(publicAttempt)
   });
 }
 
@@ -292,41 +250,19 @@ function reportCsvRows(kind, questions, attempts) {
 }
 
 async function exportAssignment(req, res, teacher, id, kind) {
-  const db = supabaseAdmin();
-  const { data: assignment, error } = await isTeacherOwned(
-    db.from("assessment_assignments").select("id,title").eq("id", id), teacher.id
-  ).maybeSingle();
-  throwDb(error);
-  if (!assignment) return send(res, 404, { error: "任务不存在" });
-  const [questionsResult, attemptsResult] = await Promise.all([
-    db.from("assessment_questions").select("*").eq("assignment_id", id).order("position"),
-    db.from("assessment_attempts").select("*").eq("assignment_id", id).order("started_at", { ascending: false })
+  const assignment = await store.getAssignment(id);
+  if (!owns(assignment, teacher.id)) return send(res, 404, { error: "任务不存在" });
+  const [questions, attempts] = await Promise.all([
+    store.getQuestions(id),
+    store.listAttempts(id)
   ]);
-  throwDb(questionsResult.error);
-  throwDb(attemptsResult.error);
-  const attempts = attemptsResult.data || [];
-  if (kind === "questions" && attempts.length) {
-    const { data: answerRows, error: answerError } = await db.from("assessment_answers").select("*").in("attempt_id", attempts.map((attempt) => attempt.id));
-    throwDb(answerError);
-    const byAttempt = new Map();
-    for (const answer of answerRows || []) {
-      const list = byAttempt.get(answer.attempt_id) || [];
-      list.push(answer);
-      byAttempt.set(answer.attempt_id, list);
-    }
-    attempts.forEach((attempt) => { attempt.answers = byAttempt.get(attempt.id) || []; });
-  }
-  const rows = reportCsvRows(kind, questionsResult.data || [], attempts);
+  attempts.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
   const safeName = assignment.title.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "") || "assignment";
-  return sendCsv(res, safeName + "-" + (kind === "questions" ? "questions" : "scores") + ".csv", csv(rows));
+  return sendCsv(res, safeName + "-" + (kind === "questions" ? "questions" : "scores") + ".csv", csv(reportCsvRows(kind, questions, attempts)));
 }
 
 async function studentAssignmentByToken(token) {
-  const { data, error } = await supabaseAdmin().from("assessment_assignments")
-    .select("id,title,status,settings,question_count,published_at")
-    .eq("token_hash", hash(token)).maybeSingle();
-  throwDb(error);
-  return data;
+  return store.getAssignmentByTokenHash(hash(token));
 }
 
 async function studentJoin(res, token) {
@@ -351,42 +287,47 @@ async function studentStart(req, res, body) {
   if (!studentName || studentName.length > 80) return send(res, 422, { error: "请填写不超过 80 个字的姓名或课堂昵称" });
   const assignment = await studentAssignmentByToken(token);
   if (!assignment || assignment.status !== "published") return send(res, 404, { error: "测试链接无效或已关闭" });
-  const db = supabaseAdmin();
-  const { data: questions, error } = await db.from("assessment_questions").select("id,options")
-    .eq("assignment_id", assignment.id).order("position");
-  throwDb(error);
-  if (!questions?.length || questions.length !== assignment.question_count) return send(res, 409, { error: "这份测试暂不可用，请联系老师" });
+  const questions = await store.getQuestions(assignment.id);
+  if (!questions.length || questions.length !== assignment.question_count) return send(res, 409, { error: "这份测试暂不可用，请联系老师" });
   const order = shuffled(questions.map((question) => question.id));
   const optionOrder = Object.fromEntries(questions.map((question) => [question.id, shuffled(question.options.map((option) => option.id))]));
   const session = randomToken(32);
-  const { data: attempt, error: insertError } = await db.from("assessment_attempts").insert({
+  const now = Date.now();
+  const attempt = {
+    id: crypto.randomUUID(),
     assignment_id: assignment.id,
     student_name: studentName,
     identity_status: "unverified",
+    status: "in_progress",
     session_hash: hash(session),
-    session_expires_at: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(),
+    session_expires_at: new Date(now + SESSION_SECONDS * 1000).toISOString(),
+    session_expires_at_ms: now + SESSION_SECONDS * 1000,
     question_order: order,
     option_order: optionOrder,
     current_position: 0,
     current_play_count: 0,
-    total_count: questions.length
-  }).select("id,status,total_count,current_position").single();
-  throwDb(insertError);
+    current_presented_at: null,
+    current_audio_ended_at: null,
+    current_deadline_at: null,
+    correct_count: 0,
+    total_count: questions.length,
+    score: 0,
+    duration_ms: null,
+    started_at: new Date(now).toISOString(),
+    started_at_ms: now,
+    submitted_at: null,
+    answers: []
+  };
+  await store.createAttempt(assignment.id, attempt, attempt.session_hash);
   res.setHeader("Set-Cookie", cookie(STUDENT_SESSION_COOKIE, session, req, SESSION_SECONDS));
   return send(res, 201, { attemptId: attempt.id, status: attempt.status, totalCount: attempt.total_count, title: assignment.title });
 }
 
 async function studentAttempt(req) {
   const session = parseCookies(req)[STUDENT_SESSION_COOKIE];
-  if (!session) {
-    const error = new Error("student_session_required"); error.status = 401; throw error;
-  }
-  const { data: attempt, error } = await supabaseAdmin().from("assessment_attempts")
-    .select("*").eq("session_hash", hash(session)).maybeSingle();
-  throwDb(error);
-  if (!attempt || new Date(attempt.session_expires_at).getTime() < Date.now()) {
-    const err = new Error("student_session_expired"); err.status = 401; throw err;
-  }
+  if (!session) fail("student_session_required", 401);
+  const attempt = await store.getAttemptBySessionHash(hash(session));
+  if (!attempt || attempt.session_expires_at_ms < Date.now()) fail("student_session_expired", 401);
   return attempt;
 }
 
@@ -394,20 +335,15 @@ async function currentStudentQuestion(res, req, attempt) {
   if (attempt.status === "submitted") return send(res, 200, { finished: true, attemptId: attempt.id });
   const questionId = attempt.question_order[attempt.current_position];
   if (!questionId) return send(res, 409, { error: "测试进度异常，请联系老师" });
-  const db = supabaseAdmin();
-  const [{ data: question, error: questionError }, { data: assignment, error: assignmentError }] = await Promise.all([
-    db.from("assessment_questions").select("*").eq("assignment_id", attempt.assignment_id).eq("id", questionId).single(),
-    db.from("assessment_assignments").select("title,settings").eq("id", attempt.assignment_id).single()
+  const [questions, assignment] = await Promise.all([
+    store.getQuestions(attempt.assignment_id),
+    store.getAssignment(attempt.assignment_id)
   ]);
-  throwDb(questionError); throwDb(assignmentError);
+  const question = questions.find((item) => item.id === questionId);
+  if (!question || !assignment) return send(res, 409, { error: "测试进度异常，请联系老师" });
   const isAudio = question.prompt_kind === "audio";
-  const { data: timing, error: timingError } = await db.rpc("assessment_mark_presented", {
-    p_attempt_id: attempt.id,
-    p_session_hash: attempt.session_hash,
-    p_question_id: questionId,
-    p_start_timer: !isAudio
-  });
-  throwDb(timingError);
+  const now = Date.now();
+  const timing = await store.markPresented(attempt, questionId, !isAudio, now, Number(assignment.settings?.time_limit_sec ?? 15));
   const optionsById = attempt.option_order?.[question.id] || question.options.map((option) => option.id);
   const publicView = publicQuestion(safeQuestionRow(question), optionsById);
   const deadline = timing?.deadline_at ? new Date(timing.deadline_at).getTime() : null;
@@ -432,45 +368,41 @@ async function studentEvent(req, res, body) {
   const attempt = await studentAttempt(req);
   const questionId = String(body.questionId || "");
   if (attempt.status !== "in_progress" || attempt.question_order[attempt.current_position] !== questionId) return send(res, 409, { error: "当前题目已变化，请刷新页面" });
-  const action = body.event;
-  let result;
-  if (action === "play") {
-    const { data, error } = await supabaseAdmin().rpc("assessment_record_play", { p_attempt_id: attempt.id, p_session_hash: attempt.session_hash, p_question_id: questionId });
-    throwDb(error); result = { playCount: data };
-  } else if (action === "audio_ended") {
-    const { data, error } = await supabaseAdmin().rpc("assessment_record_audio_end", { p_attempt_id: attempt.id, p_session_hash: attempt.session_hash, p_question_id: questionId });
-    throwDb(error); result = { deadlineAt: data?.deadline_at || null };
-  } else {
-    return send(res, 422, { error: "无效的音频事件" });
+  const now = Date.now();
+  if (body.event === "play") {
+    const data = await store.recordPlay(attempt, questionId, now);
+    return send(res, 200, { playCount: data.play_count });
   }
-  return send(res, 200, result);
+  if (body.event === "audio_ended") {
+    const data = await store.recordAudioEnd(attempt, questionId, now);
+    return send(res, 200, { deadlineAt: data.deadline_at || null });
+  }
+  return send(res, 422, { error: "无效的音频事件" });
 }
 
 async function studentAnswer(req, res, body) {
   const attempt = await studentAttempt(req);
   if (body.attemptId && body.attemptId !== attempt.id) return send(res, 403, { error: "当前答题会话不匹配" });
   const requestId = String(body.requestId || randomToken(12)).slice(0, 80);
-  const { data, error } = await supabaseAdmin().rpc("assessment_submit_answer", {
-    p_attempt_id: attempt.id,
-    p_session_hash: attempt.session_hash,
-    p_question_id: String(body.questionId || ""),
-    p_selected_option_id: body.action === "answer" ? String(body.selectedOptionId || "") : null,
-    p_action: body.action || "answer",
-    p_idempotency_key: requestId
-  });
-  throwDb(error);
-  return send(res, 200, { finished: Boolean(data?.finished), nextPosition: data?.next_position, attemptId: attempt.id });
+  const data = await store.submitAnswer(
+    attempt,
+    String(body.questionId || ""),
+    body.action === "answer" ? String(body.selectedOptionId || "") : "",
+    body.action || "answer",
+    hash(requestId),
+    Date.now()
+  );
+  return send(res, 200, { finished: Boolean(data.finished), nextPosition: data.next_position, attemptId: attempt.id });
 }
 
-async function studentResult(req, res, attempt) {
+async function studentResult(res, attempt) {
   if (attempt.status !== "submitted") return send(res, 409, { error: "这份测试还没有提交" });
-  const db = supabaseAdmin();
-  const [{ data: assignment, error: assignmentError }, { data: answers, error: answersError }, { data: questions, error: questionsError }] = await Promise.all([
-    db.from("assessment_assignments").select("title,settings,status").eq("id", attempt.assignment_id).single(),
-    db.from("assessment_answers").select("*").eq("attempt_id", attempt.id).order("submitted_at"),
-    db.from("assessment_questions").select("*").eq("assignment_id", attempt.assignment_id).order("position")
+  const [assignment, questions] = await Promise.all([
+    store.getAssignment(attempt.assignment_id),
+    store.getQuestions(attempt.assignment_id)
   ]);
-  throwDb(assignmentError); throwDb(answersError); throwDb(questionsError);
+  if (!assignment) return send(res, 404, { error: "测试任务不存在" });
+  const answers = attempt.answers || [];
   const result = {
     attemptId: attempt.id,
     title: assignment.title,
@@ -482,15 +414,16 @@ async function studentResult(req, res, attempt) {
     startedAt: attempt.started_at,
     submittedAt: attempt.submitted_at,
     durationMs: attempt.duration_ms,
-    wrong: (answers || []).filter((answer) => answer.result_status === "wrong").length,
-    timeout: (answers || []).filter((answer) => answer.result_status === "timeout").length,
-    skipped: (answers || []).filter((answer) => answer.result_status === "skipped").length
+    wrong: answers.filter((answer) => answer.result_status === "wrong").length,
+    timeout: answers.filter((answer) => answer.result_status === "timeout").length,
+    skipped: answers.filter((answer) => answer.result_status === "skipped").length
   };
-  const canReview = assignment.settings?.result_visibility === "after_submission" && attempt.status === "submitted";
+  const canReview = assignment.settings?.result_visibility === "after_submission";
   if (canReview) {
-    const questionMap = new Map((questions || []).map((question) => [question.id, question]));
-    result.answers = (answers || []).map((answer) => {
+    const questionMap = new Map(questions.map((question) => [question.id, question]));
+    result.answers = answers.map((answer) => {
       const question = questionMap.get(answer.question_id);
+      if (!question) return null;
       return {
         questionId: question.id,
         word: question.word,
@@ -501,19 +434,24 @@ async function studentResult(req, res, attempt) {
         correct: question.options.find((option) => option.id === question.correct_option_id)?.label || "",
         isCorrect: answer.is_correct
       };
-    });
+    }).filter(Boolean);
   }
   return send(res, 200, result);
 }
 
 async function teacherClose(req, res, teacher, body) {
   const id = String(body.assignmentId || "");
-  const { error } = await isTeacherOwned(
-    supabaseAdmin().from("assessment_assignments").update({ status: "closed", closed_at: new Date().toISOString() }).eq("id", id).eq("status", "published"), teacher.id
-  );
-  throwDb(error);
+  if (!id) return send(res, 422, { error: "任务编号缺失" });
+  await store.closeAssignment(id, teacher.id, new Date().toISOString());
   return send(res, 200, { status: "closed" });
 }
+
+const conflictCodes = new Set([
+  "play_limit_reached", "timer_not_expired", "question_order_conflict",
+  "invalid_option", "attempt_closed", "attempt_complete", "audio_not_ready",
+  "audio_not_started", "assignment_not_publishable", "questions_incomplete",
+  "assignment_not_closable"
+]);
 
 async function handler(req, res) {
   try {
@@ -553,12 +491,27 @@ async function handler(req, res) {
     if (action === "student.result" && req.method === "GET") {
       const attempt = await studentAttempt(req);
       if (url.searchParams.get("attemptId") && url.searchParams.get("attemptId") !== attempt.id) return send(res, 403, { error: "当前答题会话不匹配" });
-      return await studentResult(req, res, attempt);
+      return await studentResult(res, attempt);
     }
     return send(res, 404, { error: "找不到这个接口" });
   } catch (error) {
-    const status = error.status || (error.message === "origin_forbidden" ? 403 : error.message === "server_configuration_missing" ? 503 : /teacher_auth_required|student_session_required|student_session_expired/.test(error.message) ? 401 : 500);
-    const publicMessage = error.message === "teacher_password_not_configured" ? "请先设置至少 8 位的教师登录密码" : status === 503 ? "测评服务尚未配置" : status === 401 ? "请重新登录或重新进入测试" : status === 403 ? "没有权限访问" : error.message === "play_limit_reached" ? "本题播放次数已用完" : error.message === "timer_not_expired" ? "本题时间还未结束" : error.message === "question_order_conflict" ? "答题顺序已变化，请刷新页面" : error.message === "invalid_option" ? "选项无效，请重新作答" : /audio_not_ready|audio_not_started/.test(error.message) ? "请先完整播放一次音频再确认答案" : "请求没有完成，请重试";
+    const status = error.status ||
+      (error.message === "origin_forbidden" ? 403 :
+        error.message === "server_configuration_missing" ? 503 :
+          error.message === "teacher_auth_required" || error.message === "student_session_required" || error.message === "student_session_expired" ? 401 :
+            error.message === "assignment_not_found" || error.message === "attempt_not_found" ? 404 :
+              conflictCodes.has(error.message) ? 409 : 500);
+    const publicMessage = error.message === "teacher_password_not_configured" ? "请先设置至少 8 位的教师登录密码" :
+      status === 503 ? "测评服务尚未配置" :
+        status === 401 ? "请重新登录或重新进入测试" :
+          status === 403 ? "没有权限访问" :
+            status === 404 ? "测试任务不存在或链接已关闭" :
+              error.message === "play_limit_reached" ? "本题播放次数已用完" :
+                error.message === "timer_not_expired" ? "本题时间还未结束" :
+                  error.message === "question_order_conflict" ? "答题顺序已变化，请刷新页面" :
+                    error.message === "invalid_option" ? "选项无效，请重新作答" :
+                      /audio_not_ready|audio_not_started/.test(error.message) ? "请先完整播放一次音频再确认答案" :
+                        "请求没有完成，请重试";
     return send(res, status, { error: publicMessage });
   }
 }

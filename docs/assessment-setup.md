@@ -1,24 +1,27 @@
-# Vocabulary Lab setup
+# Vocabulary Lab assessment storage
 
-The existing Vercel site serves static pages and the Node function at `/api/assessment`. Supabase Postgres stores formal assignments and results; free practice needs no backend.
+The static reader and the Node function at /api/assessment use an independent Upstash Redis database for official assignments and results. Free practice stays local and does not enter teacher reports.
 
-## Preview setup
+## Vercel environment variables
 
-1. Create a preview Supabase project.
-2. Apply `supabase/migrations/202612150001_assessments.sql`, then `supabase/migrations/202612160001_teacher_password.sql`. An existing installation only needs the new migration.
-3. Set server-only Vercel Preview variables: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and your own `TEACHER_PASSWORD` (at least 8 characters; use a long unique password). No teacher email, Auth user, or publishable key is required.
-4. Optionally set `APP_BASE_URL` to the preview origin; leaving it unset permits the current deployment origin. Retain an existing `TEACHER_USER_ID` value if the old installation already has assignment data; new projects do not need it.
-5. Redeploy after changing environment values. Keep secrets out of Git; `.env.example` lists variable names only. Changing the teacher password invalidates existing teacher sessions after redeployment.
-6. Visit the standalone `/teacher.html` page and enter the teacher password. No teacher link is shown on the public learning or test pages. Create a task and test it in a separate browser with a fictional student name.
+Create a dedicated Redis database for the vocabulary assessment. Do not use the mock-classroom database or generic KV_* variables. The app uses the explicit UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN variables and stores records under the emma-vocab:assessment:v1:<environment> key prefix.
 
-Teacher sessions use signed, expiring HttpOnly cookies verified on the server. Persistent login throttling and assessment table permissions are part of the second migration.
+Add the following server-only values in the listening-vocab-reader Vercel project:
 
-## Audio and data
+- UPSTASH_REDIS_REST_URL: the REST URL shown on the dedicated emma-vocab-assessment database's details page.
+- UPSTASH_REDIS_REST_TOKEN: the REST token for that same database. Mark it as a Secret and do not put it in Git, browser code, or chat.
+- TEACHER_PASSWORD: the existing teacher password, at least 8 characters. Keep it server-side.
+- APP_BASE_URL: optional. Set this to the exact site origin if requests should be restricted to one deployment URL.
 
-Advancing to a new audio question autoplays once through the same playback-count and timer flow. Visual questions never autoplay target audio. Refresh or retry recovery does not automatically spend another play. Browser playback failures preserve the manual playback control.
+The same dedicated database can serve Preview and Production. Vercel deployments use separate Redis key prefixes, so Preview tasks and Production tasks are kept apart. Add the REST URL and token to both environments if both need the official test feature. Redeploy after changing variables.
 
-The server stores names/nicknames, answers, scores, response times and play counts. Name-only identities are unverified and never auto-merged. Use fictional names for preview checks.
+No Supabase project, SQL migration, teacher email, or Auth user is needed.
 
-## Production
+## Verify
 
-Set Production variables and run both migrations in the intended production database before releasing. See the [Chinese deployment guide](上线操作指南.md). Hosted Supabase/Vercel end-to-end validation still needs configured project access.
+1. Open /teacher.html and sign in with the teacher password.
+2. Create and publish a short test using one unit.
+3. Open the student test link in another browser, enter a fictional student name, and complete the test.
+4. Confirm the attempt, score, and question details appear in the teacher dashboard and remain after refreshing.
+
+The teacher backend stores names or classroom nicknames, answers, scores, response times, and play counts. Names are not identity verification and are not automatically merged across tests.

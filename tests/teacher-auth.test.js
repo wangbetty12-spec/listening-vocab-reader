@@ -4,7 +4,7 @@ const auth = require("../server/teacher-auth");
 
 const testEnv = {
   TEACHER_PASSWORD: "fictional-teacher-password",
-  SUPABASE_SECRET_KEY: "sb_secret_fictional_not_real"
+  UPSTASH_REDIS_REST_TOKEN: "upstash_token_fictional_not_real"
 };
 const now = 1800000000000;
 
@@ -14,7 +14,7 @@ test("teacher password is explicitly configured and verified without an email", 
   assert.equal(auth.matchesPassword(testEnv.TEACHER_PASSWORD, config), true);
   assert.equal(auth.matchesPassword("incorrect-password", config), false);
   assert.equal(auth.matchesPassword(testEnv.TEACHER_PASSWORD + " ", config), false);
-  assert.throws(() => auth.configuration({ SUPABASE_SECRET_KEY: testEnv.SUPABASE_SECRET_KEY }), /teacher_password_not_configured/);
+  assert.throws(() => auth.configuration({ UPSTASH_REDIS_REST_TOKEN: testEnv.UPSTASH_REDIS_REST_TOKEN }), /teacher_password_not_configured/);
   assert.throws(() => auth.configuration({ ...testEnv, TEACHER_PASSWORD: "short" }), /teacher_password_not_configured/);
   assert.throws(() => auth.configuration({ TEACHER_PASSWORD: testEnv.TEACHER_PASSWORD }), /server_configuration_missing/);
 });
@@ -24,7 +24,7 @@ test("teacher session is signed, time-limited and invalidated when password or s
   assert.deepEqual(auth.verifySession(token, now, testEnv), { id: auth.DEFAULT_TEACHER_ID });
   assert.equal(auth.verifySession(token, now + auth.TEACHER_SESSION_SECONDS * 1000, testEnv), null);
   assert.equal(auth.verifySession(token, now, { ...testEnv, TEACHER_PASSWORD: "changed-teacher-password" }), null);
-  assert.equal(auth.verifySession(token, now, { ...testEnv, SUPABASE_SECRET_KEY: "rotated-server-key" }), null);
+  assert.equal(auth.verifySession(token, now, { ...testEnv, UPSTASH_REDIS_REST_TOKEN: "rotated-server-key" }), null);
   assert.equal(auth.verifySession(auth.issueSession(now + 60000, testEnv), now, testEnv), null);
   assert.equal(auth.verifySession(token, now, {}), null);
 });
@@ -40,7 +40,7 @@ test("forged or tampered teacher sessions do not authenticate", () => {
   assert.equal(auth.verifySession(undefined, now, testEnv), null);
 });
 
-test("legacy teacher ownership can be kept without a Supabase Auth login", () => {
+test("teacher ownership can use a stable configured ID", () => {
   const legacyEnv = { ...testEnv, TEACHER_USER_ID: "00000000-0000-4000-8000-000000000099" };
   const token = auth.issueSession(now, legacyEnv);
   assert.deepEqual(auth.verifySession(token, now, legacyEnv), { id: legacyEnv.TEACHER_USER_ID });

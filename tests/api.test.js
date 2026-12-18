@@ -33,17 +33,11 @@ test("student attempt routes cannot be opened with only an attempt URL", async (
 
 test("official task links fail closed until the persistent backend is configured", async () => {
   const saved = {
-    url: process.env.SUPABASE_URL,
-    publishable: process.env.SUPABASE_PUBLISHABLE_KEY,
-    anon: process.env.SUPABASE_ANON_KEY,
-    secret: process.env.SUPABASE_SECRET_KEY,
-    service: process.env.SUPABASE_SERVICE_ROLE_KEY
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    secret: process.env.UPSTASH_REDIS_REST_TOKEN
   };
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_PUBLISHABLE_KEY;
-  delete process.env.SUPABASE_ANON_KEY;
-  delete process.env.SUPABASE_SECRET_KEY;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
   try {
     const token = "x".repeat(64);
     const result = await call("GET", "/api/assessment?action=student.join&token=" + token);
@@ -51,11 +45,8 @@ test("official task links fail closed until the persistent backend is configured
     assert.equal(result.json.error, "测评服务尚未配置");
   } finally {
     for (const [key, value] of Object.entries({
-      SUPABASE_URL: saved.url,
-      SUPABASE_PUBLISHABLE_KEY: saved.publishable,
-      SUPABASE_ANON_KEY: saved.anon,
-      SUPABASE_SECRET_KEY: saved.secret,
-      SUPABASE_SERVICE_ROLE_KEY: saved.service
+      UPSTASH_REDIS_REST_URL: saved.url,
+      UPSTASH_REDIS_REST_TOKEN: saved.secret
     })) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
@@ -90,17 +81,17 @@ function withEnvironment(values, callback) {
   });
 }
 
-function handlerWithDatabase(db) {
-  const helper = require("../server/supabase");
-  const previousFactory = helper.supabaseAdmin;
+async function withStoreMock(mock, callback) {
+  const helper = require("../server/assessment-store");
+  const previousFactory = helper.loginRateGuard;
   const modulePath = require.resolve("../api/assessment");
   const cachedModule = require.cache[modulePath];
+  helper.loginRateGuard = mock.loginRateGuard;
   try {
-    helper.supabaseAdmin = () => db;
     delete require.cache[modulePath];
-    return require("../api/assessment");
+    return await callback(require("../api/assessment"));
   } finally {
-    helper.supabaseAdmin = previousFactory;
+    helper.loginRateGuard = previousFactory;
     require.cache[modulePath] = cachedModule;
   }
 }
@@ -114,12 +105,11 @@ async function callHandler(target, method, action, body = {}, headers = {}) {
 
 test("password-only login issues a protected session and rejects wrong passwords without Auth email", async () => {
   const calls = [];
-  const target = handlerWithDatabase({ rpc: async (name, args) => {
-    calls.push({ name, ...args });
-    return { data: { allowed: true, retry_after: 0 }, error: null };
-  } });
-  await withEnvironment({
-    TEACHER_PASSWORD: "fictional-password-for-tests", SUPABASE_SECRET_KEY: "sb_secret_not_real",
+  await withStoreMock({ loginRateGuard: async (_key, reset) => {
+    calls.push({ reset });
+    return { allowed: true, retry_after: 0 };
+  } }, (target) => withEnvironment({
+    TEACHER_PASSWORD: "fictional-password-for-tests", UPSTASH_REDIS_REST_TOKEN: "upstash_token_not_real",
     TEACHER_USER_ID: null
   }, async () => {
     const wrong = await callHandler(target, "POST", "teacher.login", { password: "incorrect-password" });
@@ -142,9 +132,9 @@ test("password-only login issues a protected session and rejects wrong passwords
     const loggedOut = await callHandler(target, "POST", "teacher.logout", {}, { cookie: session });
     assert.equal(loggedOut.statusCode, 200);
     assert.ok(loggedOut.headers["set-cookie"].every((value) => value.includes("Max-Age=0")));
-    assert.equal(calls.filter((item) => item.p_reset === false).length, 2);
-    assert.equal(calls.filter((item) => item.p_reset === true).length, 1);
-  });
+    assert.equal(calls.filter((item) => item.reset === false).length, 2);
+    assert.equal(calls.filter((item) => item.reset === true).length, 1);
+  }));
 });
 
 test("teacher login fails closed without a configured password and honors persistent throttle", async () => {
@@ -153,11 +143,11 @@ test("teacher login fails closed without a configured password and honors persis
     assert.equal(result.statusCode, 503);
     assert.match(result.json.error, /设置.*密码/);
   });
-  const target = handlerWithDatabase({ rpc: async () => ({ data: { allowed: false, retry_after: 42 }, error: null }) });
-  await withEnvironment({ TEACHER_PASSWORD: "fictional-password-for-tests", SUPABASE_SECRET_KEY: "sb_secret_not_real" }, async () => {
+  await withStoreMock({ loginRateGuard: async () => ({ allowed: false, retry_after: 42 }) }, (target) =>
+    withEnvironment({ TEACHER_PASSWORD: "fictional-password-for-tests", UPSTASH_REDIS_REST_TOKEN: "upstash_token_not_real" }, async () => {
     const result = await callHandler(target, "POST", "teacher.login", { password: process.env.TEACHER_PASSWORD });
     assert.equal(result.statusCode, 429);
     assert.equal(result.headers["retry-after"], "42");
     assert.equal(result.headers["set-cookie"], undefined);
-  });
+  }));
 });

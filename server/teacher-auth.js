@@ -12,7 +12,7 @@ function configuration(env = process.env) {
     error.status = 503;
     throw error;
   }
-  const secret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+  const secret = env.UPSTASH_REDIS_REST_TOKEN;
   if (!secret) throw new Error("server_configuration_missing");
   const teacherId = env.TEACHER_USER_ID || DEFAULT_TEACHER_ID;
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(teacherId)) {
