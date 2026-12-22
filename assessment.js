@@ -217,10 +217,18 @@
     byId("progressBar").style.width = Math.round(position * 100 / Math.max(1, total)) + "%";
     byId("questionTimer").hidden = true;
     const prompt = byId("questionPrompt");
-    prompt.textContent = question.promptKind === "audio" ? "听一听，再选择答案" : question.promptText || "请选择正确答案";
+    const isSpelling = question.type === "audio_spelling";
+    prompt.textContent = isSpelling ? "听一听，再拼写单词" : question.promptKind === "audio" ? "听一听，再选择答案" : question.promptText || "请选择正确答案";
     const playButton = byId("questionPlayButton");
     playButton.hidden = question.promptKind !== "audio";
     playButton.classList.remove("is-playing");
+    const spellingWrap = byId("spellingAnswerWrap");
+    const spellingInput = byId("spellingAnswer");
+    spellingWrap.hidden = !isSpelling;
+    spellingInput.disabled = !isSpelling;
+    spellingInput.value = "";
+    spellingInput.classList.remove("answer-correct", "answer-wrong");
+    byId("spellingLetterHint").textContent = isSpelling ? question.spellingMask : "";
     if (question.promptKind === "audio") {
       state.playCount = Number(question.playCount || 0);
       state.maxPlays = Number(question.maxPlays ?? (isOfficial ? 2 : 0));
@@ -231,6 +239,7 @@
     }
     const optionList = byId("optionList");
     optionList.innerHTML = "";
+    optionList.hidden = isSpelling;
     (options || question.options || []).forEach((option, index) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -246,7 +255,9 @@
       button.addEventListener("click", () => selectOption(option.id));
       optionList.appendChild(button);
     });
-    byId("questionHint").textContent = question.promptKind === "audio" && isOfficial
+    byId("questionHint").textContent = isSpelling
+      ? "按提示输入完整拼写，大小写不影响判定。"
+      : question.promptKind === "audio" && isOfficial
       ? "倒计时从首次播放结束后开始。"
       : isOfficial && question.timeLimitSec ? "选择一个答案后继续。" : "选择一个答案后查看反馈。";
     byId("nextButton").textContent = isOfficial ? "确认并继续" : "确认答案";
@@ -299,14 +310,20 @@
     const { isCorrect, correctLabel } = window.VocabQuiz.evaluatePracticeAnswer(question, state.selected);
     state.practiceAnswers[state.practiceIndex] = { question, selected: state.selected, isCorrect };
     byId("questionHint").textContent = isCorrect
-      ? "答对了。"
-      : "这题答错了。正确答案：" + correctLabel;
-    document.querySelectorAll(".option-button").forEach((button) => {
-      const option = question.options.find((item) => item.id === button.dataset.optionId);
-      if (option?.isCorrect) button.classList.add("answer-correct");
-      else if (button.dataset.optionId === state.selected) button.classList.add("answer-wrong");
-      button.disabled = true;
-    });
+      ? question.type === "audio_spelling" ? "拼写正确。" : "答对了。"
+      : (question.type === "audio_spelling" ? "拼写错误。正确答案：" : "这题答错了。正确答案：") + correctLabel;
+    if (question.type === "audio_spelling") {
+      const input = byId("spellingAnswer");
+      input.classList.add(isCorrect ? "answer-correct" : "answer-wrong");
+      input.disabled = true;
+    } else {
+      document.querySelectorAll(".option-button").forEach((button) => {
+        const option = question.options.find((item) => item.id === button.dataset.optionId);
+        if (option?.isCorrect) button.classList.add("answer-correct");
+        else if (button.dataset.optionId === state.selected) button.classList.add("answer-wrong");
+        button.disabled = true;
+      });
+    }
     state.feedbackShown = true;
     if (isCorrect) {
       byId("nextButton").textContent = state.practiceIndex + 1 >= state.practiceQuestions.length ? "即将查看结果…" : "即将进入下一题…";
@@ -404,7 +421,12 @@
     stats.innerHTML = "";
     [ [correct, "答对"], [total - correct, "答错"] ].forEach(([value, label]) => stats.appendChild(statCard(value, label)));
     byId("resultVisibilityNote").textContent = "自由练习不会进入教师成绩。可以重新选择 Unit 再练一轮。";
-    renderReview(answers.filter((item) => !item.isCorrect).map((item) => ({ word: item.question.word, meaning: item.question.meaning, selected: item.question.options.find((option) => option.id === item.selected)?.label || "未作答", correct: item.question.options.find((option) => option.isCorrect)?.label || "" })));
+    renderReview(answers.filter((item) => !item.isCorrect).map((item) => ({
+      word: item.question.word,
+      meaning: item.question.meaning,
+      selected: item.question.type === "audio_spelling" ? item.selected || "未作答" : item.question.options.find((option) => option.id === item.selected)?.label || "未作答",
+      correct: item.question.type === "audio_spelling" ? item.question.word : item.question.options.find((option) => option.isCorrect)?.label || ""
+    })));
     byId("restartButton").hidden = false;
     showScreen("result");
   }
@@ -462,7 +484,7 @@
     const units = selectedUnits(byId("unitChoices"));
     if (!units.length) throw new Error("请至少选择一个 Unit");
     const mode = selectedMode(form);
-    const config = { mode, question_count: Number(byId("questionCount").value) };
+    const config = { mode, question_count: Number(byId("questionCount").value), allowSpelling: true };
     if (mode === "custom") config.question_counts = customCounts(byId("customCounts"));
     state.practiceQuestions = window.VocabQuiz.generateQuestions(wordsForUnits(units), config);
     state.practiceAnswers = [];
@@ -537,6 +559,15 @@
     byId("customCounts").hidden = selectedMode(practiceForm) !== "custom";
   }));
   byId("questionPlayButton").addEventListener("click", () => {});
+  byId("spellingAnswer").addEventListener("input", (event) => {
+    state.selected = event.currentTarget.value;
+    byId("nextButton").disabled = !state.selected.trim() || state.submitting || !state.audioReady;
+  });
+  byId("spellingAnswer").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (!byId("nextButton").disabled) void handleNext();
+  });
   byId("nextButton").addEventListener("click", handleNext);
   byId("skipButton").addEventListener("click", () => submitOfficialAnswer("skip", "").catch((error) => setMessage(error.message, true)));
   byId("quitButton").addEventListener("click", () => {

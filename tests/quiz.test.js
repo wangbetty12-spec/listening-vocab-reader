@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { getWords } = require("../lib/vocabulary");
-const { allocateCounts, evaluatePracticeAnswer, generateQuestions, publicQuestion, resolveCounts, scoreAnswers } = require("../lib/quiz");
+const { allocateCounts, evaluatePracticeAnswer, generateQuestions, publicQuestion, resolveCounts, scoreAnswers, spellingMask } = require("../lib/quiz");
 const { csv } = require("../server/http");
 
 test("mixed allocation totals correctly with stable largest-remainder ordering", () => {
@@ -18,6 +18,41 @@ test("custom question type counts must match the selected total", () => {
     () => resolveCounts({ mode: "custom", question_count: 20, question_counts: questionCounts }),
     /自选题型数量之和必须等于总题量/
   );
+});
+
+test("mixed free practice can include spelling without changing official mixed tests", () => {
+  const freeCounts = resolveCounts({ mode: "mixed", question_count: 20, allowSpelling: true });
+  const officialCounts = resolveCounts({ mode: "mixed", question_count: 20 });
+  assert.equal(freeCounts.audio_spelling, 2);
+  assert.equal(officialCounts.audio_spelling, undefined);
+  assert.equal(Object.values(freeCounts).reduce((sum, count) => sum + count, 0), 20);
+});
+
+test("spelling questions reuse word audio and reveal only selected letter hints", () => {
+  const questions = generateQuestions(getWords([1]), { mode: "custom", question_count: 3, question_counts: { audio_spelling: 3 }, allowSpelling: true }, () => 0);
+  assert.equal(questions.length, 3);
+  for (const question of questions) {
+    assert.equal(question.type, "audio_spelling");
+    assert.equal(question.promptKind, "audio");
+    assert.ok(question.audioUrl);
+    assert.equal(question.spellingMask.replace(/[^A-Z]/g, "").length, 1);
+    assert.equal(question.spellingMask.replace(/[^_]/g, "").length, question.word.length - 1);
+    assert.equal(evaluatePracticeAnswer(question, question.word.toUpperCase()).isCorrect, true);
+    assert.equal(evaluatePracticeAnswer(question, "wrong").correctLabel, question.word);
+  }
+});
+
+test("spelling hint rotates among first letter, second letter, and first two", () => {
+  assert.equal(spellingMask("garden", () => 0), "G _ _ _ _ _");
+  assert.equal(spellingMask("garden", () => 0.34), "_ A _ _ _ _");
+  assert.equal(spellingMask("garden", () => 0.67), "G A _ _ _ _");
+});
+
+test("mixed free practice generates spelling questions alongside the four existing types", () => {
+  const questions = generateQuestions(getWords([1]), { mode: "mixed", question_count: 20, allowSpelling: true });
+  assert.equal(questions.length, 20);
+  assert.equal(questions.filter((question) => question.type === "audio_spelling").length, 2);
+  assert.ok(new Set(questions.map((question) => question.type)).size > 1);
 });
 
 test("real Unit 1 can generate 20 mixed questions with four unique options", () => {

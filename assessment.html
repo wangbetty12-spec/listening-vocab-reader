@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f6f4ef">
   <title>词汇测试 · Emma's Vocabulary Lab</title>
   <link rel="stylesheet" href="./styles.css?v=8">
-  <link rel="stylesheet" href="./assessment.css?v=1">
+  <link rel="stylesheet" href="./assessment.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -52,7 +52,7 @@
           <legend>练习方式</legend>
           <div class="mode-choice-grid">
             <label class="mode-choice"><input type="radio" name="mode" value="listening" checked><span><strong>听力核心</strong><small>听音选意思为主，也练听音辨词形</small></span></label>
-            <label class="mode-choice"><input type="radio" name="mode" value="mixed"><span><strong>综合练习</strong><small>听觉与视觉四种题型交替</small></span></label>
+            <label class="mode-choice"><input type="radio" name="mode" value="mixed"><span><strong>综合练习</strong><small>听力、识词和拼写题型交替</small></span></label>
             <label class="mode-choice"><input type="radio" name="mode" value="recognition"><span><strong>词义识别</strong><small>看英文或中文选对应单词 / 意思</small></span></label>
             <label class="mode-choice"><input type="radio" name="mode" value="custom"><span><strong>自选题型</strong><small>自己设置题型数量</small></span></label>
           </div>
@@ -68,6 +68,7 @@
           <label>听音选单词<input type="number" min="0" max="100" value="0" data-question-type="audio_word"></label>
           <label>看中文选单词<input type="number" min="0" max="100" value="0" data-question-type="meaning_word"></label>
           <label>看英文选意思<input type="number" min="0" max="100" value="0" data-question-type="word_meaning"></label>
+          <label>听音拼写<input type="number" min="0" max="100" value="0" data-question-type="audio_spelling"></label>
         </div>
         <div class="audio-check-box">
           <strong>开始前先检查音量</strong>
@@ -86,6 +87,11 @@
       <div class="progress-track"><span id="progressBar"></span></div>
       <div id="questionPrompt" class="question-prompt"></div>
       <button id="questionPlayButton" class="listen-button" type="button" hidden>▶ 播放单词 <span id="playCount"></span></button>
+      <div id="spellingAnswerWrap" class="spelling-answer-wrap" hidden>
+        <p id="spellingLetterHint" class="spelling-letter-hint" aria-label="拼写字母提示"></p>
+        <label class="field-label" for="spellingAnswer">输入完整单词</label>
+        <input id="spellingAnswer" class="spelling-answer-input" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" disabled>
+      </div>
       <div id="optionList" class="option-list" role="group" aria-label="答案选项"></div>
       <p id="questionHint" class="muted-copy question-hint" aria-live="polite"></p>
       <div class="question-actions">
@@ -112,7 +118,7 @@
   </main>
   <audio id="assessmentAudio" preload="auto"></audio>
   <script src="./units-data.js?v=7"></script>
-  <script src="./lib/quiz.js?v=2"></script>
-  <script src="./assessment.js?v=3"></script>
+  <script src="./lib/quiz.js?v=3"></script>
+  <script src="./assessment.js?v=4"></script>
 </body>
 </html>
