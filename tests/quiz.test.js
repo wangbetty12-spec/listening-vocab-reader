@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { getWords } = require("../lib/vocabulary");
-const { allocateCounts, generateQuestions, publicQuestion, resolveCounts, scoreAnswers } = require("../lib/quiz");
+const { allocateCounts, evaluatePracticeAnswer, generateQuestions, publicQuestion, resolveCounts, scoreAnswers } = require("../lib/quiz");
 const { csv } = require("../server/http");
 
 test("mixed allocation totals correctly with stable largest-remainder ordering", () => {
@@ -49,6 +49,17 @@ test("public question data never includes answer keys", () => {
   assert.equal("isCorrect" in view.options[0], false);
   assert.equal(view.options.length, 4);
   if (question.type.startsWith("audio_")) assert.equal("word" in view, false);
+});
+
+test("practice feedback identifies correct answers and reveals the right choice on mistakes", () => {
+  const question = {
+    options: [
+      { id: "a", label: "错项" },
+      { id: "b", label: "正确项", isCorrect: true }
+    ]
+  };
+  assert.deepEqual(evaluatePracticeAnswer(question, "b"), { isCorrect: true, correctLabel: "正确项" });
+  assert.deepEqual(evaluatePracticeAnswer(question, "a"), { isCorrect: false, correctLabel: "正确项" });
 });
 
 test("server score counts wrong, timeout, and skipped answers in the denominator", () => {

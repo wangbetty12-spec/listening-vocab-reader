@@ -14,6 +14,7 @@
     practiceQuestions: [],
     practiceAnswers: [],
     practiceIndex: 0,
+    feedbackTimer: null,
     feedbackShown: false,
     timerDeadline: null,
     timerId: null,
@@ -196,6 +197,8 @@
   }
 
   function renderQuestion(question, position, total, options, isOfficial) {
+    if (state.feedbackTimer) window.clearTimeout(state.feedbackTimer);
+    state.feedbackTimer = null;
     audio.pause();
     audio.onended = null;
     audio.onerror = null;
@@ -293,12 +296,11 @@
 
   function recordLocalAnswer() {
     const question = state.practiceQuestions[state.practiceIndex];
-    const choice = question.options.find((option) => option.id === state.selected);
-    const isCorrect = Boolean(choice?.isCorrect);
+    const { isCorrect, correctLabel } = window.VocabQuiz.evaluatePracticeAnswer(question, state.selected);
     state.practiceAnswers[state.practiceIndex] = { question, selected: state.selected, isCorrect };
     byId("questionHint").textContent = isCorrect
       ? "答对了。"
-      : "正确答案：" + (question.options.find((option) => option.isCorrect)?.label || "");
+      : "这题答错了。正确答案：" + correctLabel;
     document.querySelectorAll(".option-button").forEach((button) => {
       const option = question.options.find((item) => item.id === button.dataset.optionId);
       if (option?.isCorrect) button.classList.add("answer-correct");
@@ -306,7 +308,13 @@
       button.disabled = true;
     });
     state.feedbackShown = true;
-    byId("nextButton").textContent = state.practiceIndex + 1 >= state.practiceQuestions.length ? "查看结果" : "下一题";
+    if (isCorrect) {
+      byId("nextButton").textContent = state.practiceIndex + 1 >= state.practiceQuestions.length ? "即将查看结果…" : "即将进入下一题…";
+      byId("nextButton").disabled = true;
+    } else {
+      byId("nextButton").textContent = state.practiceIndex + 1 >= state.practiceQuestions.length ? "查看结果" : "下一题";
+    }
+    return isCorrect;
   }
 
   async function submitOfficialAnswer(action, selectedOptionId) {
@@ -433,7 +441,18 @@
     if (state.official) return submitOfficialAnswer("answer", state.selected).catch((error) => {
       setMessage(error.message, true);
     });
-    if (!state.feedbackShown) return recordLocalAnswer();
+    if (!state.feedbackShown) {
+      if (recordLocalAnswer()) {
+        const answeredIndex = state.practiceIndex;
+        state.feedbackTimer = window.setTimeout(() => {
+          state.feedbackTimer = null;
+          if (state.official || state.practiceIndex !== answeredIndex || !state.feedbackShown) return;
+          state.practiceIndex += 1;
+          renderLocalQuestion(true);
+        }, 700);
+      }
+      return;
+    }
     state.practiceIndex += 1;
     renderLocalQuestion(true);
   }
@@ -521,6 +540,8 @@
   byId("nextButton").addEventListener("click", handleNext);
   byId("skipButton").addEventListener("click", () => submitOfficialAnswer("skip", "").catch((error) => setMessage(error.message, true)));
   byId("quitButton").addEventListener("click", () => {
+    if (state.feedbackTimer) window.clearTimeout(state.feedbackTimer);
+    state.feedbackTimer = null;
     audio.pause(); stopTimer(); showScreen("setup");
   });
   byId("restartButton").addEventListener("click", () => {
