@@ -51,17 +51,23 @@
         <fieldset class="field-group">
           <legend>练习方式</legend>
           <div class="mode-choice-grid">
-            <label class="mode-choice"><input type="radio" name="mode" value="listening" checked><span><strong>听力核心</strong><small>听音选意思为主，也练听音辨词形</small></span></label>
-            <label class="mode-choice"><input type="radio" name="mode" value="mixed"><span><strong>综合练习</strong><small>听力、识词和拼写题型交替</small></span></label>
+            <label class="mode-choice"><input type="radio" name="mode" value="listening"><span><strong>听力核心</strong><small>听音选意思为主，也练听音辨词形</small></span></label>
+            <label class="mode-choice"><input type="radio" name="mode" value="mixed" checked><span><strong>综合练习</strong><small>听力、识词和拼写题型交替</small></span></label>
             <label class="mode-choice"><input type="radio" name="mode" value="recognition"><span><strong>词义识别</strong><small>看英文或中文选对应单词 / 意思</small></span></label>
             <label class="mode-choice"><input type="radio" name="mode" value="custom"><span><strong>自选题型</strong><small>自己设置题型数量</small></span></label>
           </div>
         </fieldset>
         <div class="field-row">
-          <label class="field-label" for="questionCount">题量</label>
-          <select id="questionCount" name="questionCount">
-            <option value="10">10 题</option><option value="20" selected>20 题</option><option value="30">30 题</option><option value="50">50 题</option><option value="100">100 题</option>
-          </select>
+          <label class="field-label" for="questionCount">题量
+            <select id="questionCount" name="questionCount">
+              <option value="10">10 题</option><option value="20">20 题</option><option value="30">30 题</option><option value="50" selected>50 题</option><option value="100">100 题</option>
+            </select>
+          </label>
+          <label class="field-label" for="practiceTimeLimit">答题时限
+            <select id="practiceTimeLimit" name="practiceTimeLimit">
+              <option value="600">10 分钟</option><option value="900" selected>15 分钟</option><option value="1200">20 分钟</option><option value="0">不限时</option>
+            </select>
+          </label>
         </div>
         <div id="customCounts" class="custom-count-grid" hidden>
           <label>听音选意思<input type="number" min="0" max="100" value="20" data-question-type="audio_meaning"></label>

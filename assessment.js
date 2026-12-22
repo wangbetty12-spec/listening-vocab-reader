@@ -15,6 +15,9 @@
     practiceAnswers: [],
     practiceIndex: 0,
     feedbackTimer: null,
+    practiceTimerId: null,
+    practiceDeadline: null,
+    practiceTimedOut: false,
     feedbackShown: false,
     timerDeadline: null,
     timerId: null,
@@ -104,6 +107,38 @@
   function stopTimer() {
     if (state.timerId) window.clearInterval(state.timerId);
     state.timerId = null;
+  }
+
+  function stopPracticeTimer() {
+    if (state.practiceTimerId) window.clearInterval(state.practiceTimerId);
+    state.practiceTimerId = null;
+    state.practiceDeadline = null;
+  }
+
+  function updatePracticeTimer() {
+    if (!state.practiceDeadline) return;
+    const remaining = Math.max(0, Math.ceil((state.practiceDeadline - Date.now()) / 1000));
+    const timer = byId("questionTimer");
+    timer.hidden = false;
+    timer.textContent = "剩余 " + Math.floor(remaining / 60) + ":" + String(remaining % 60).padStart(2, "0");
+    timer.classList.toggle("urgent", remaining <= 60);
+    if (remaining <= 0) {
+      stopPracticeTimer();
+      state.practiceTimedOut = true;
+      state.practiceQuestions.forEach((question, index) => {
+        if (!state.practiceAnswers[index]) state.practiceAnswers[index] = { question, selected: "", isCorrect: false };
+      });
+      state.practiceIndex = state.practiceQuestions.length;
+      renderLocalResult();
+    }
+  }
+
+  function startPracticeTimer(seconds) {
+    stopPracticeTimer();
+    if (!seconds) return;
+    state.practiceDeadline = Date.now() + seconds * 1000;
+    updatePracticeTimer();
+    state.practiceTimerId = window.setInterval(updatePracticeTimer, 250);
   }
 
   function getAudioUrl(relative) {
@@ -301,6 +336,7 @@
       return renderLocalResult();
     }
     renderQuestion(question, state.practiceIndex + 1, state.practiceQuestions.length, question.options, false);
+    if (state.practiceDeadline) updatePracticeTimer();
     byId("nextButton").textContent = "确认答案";
     setupQuestionAudio(question, autoplay);
   }
@@ -410,6 +446,9 @@
   }
 
   function renderLocalResult() {
+    if (state.feedbackTimer) window.clearTimeout(state.feedbackTimer);
+    state.feedbackTimer = null;
+    stopPracticeTimer();
     stopTimer();
     const answers = state.practiceAnswers.filter(Boolean);
     const correct = answers.filter((item) => item.isCorrect).length;
@@ -420,7 +459,9 @@
     const stats = byId("resultStats");
     stats.innerHTML = "";
     [ [correct, "答对"], [total - correct, "答错"] ].forEach(([value, label]) => stats.appendChild(statCard(value, label)));
-    byId("resultVisibilityNote").textContent = "自由练习不会进入教师成绩。可以重新选择 Unit 再练一轮。";
+    byId("resultVisibilityNote").textContent = state.practiceTimedOut
+      ? "时间到，未完成的题目按未作答计入。自由练习不会进入教师成绩。"
+      : "自由练习不会进入教师成绩。可以重新选择 Unit 再练一轮。";
     renderReview(answers.filter((item) => !item.isCorrect).map((item) => ({
       word: item.question.word,
       meaning: item.question.meaning,
@@ -489,10 +530,12 @@
     state.practiceQuestions = window.VocabQuiz.generateQuestions(wordsForUnits(units), config);
     state.practiceAnswers = [];
     state.practiceIndex = 0;
+    state.practiceTimedOut = false;
     state.official = false;
     state.assignment = null;
     byId("resultScore").textContent = "—";
     renderLocalQuestion();
+    startPracticeTimer(Number(byId("practiceTimeLimit").value));
   }
 
   async function loadTask() {
@@ -573,6 +616,7 @@
   byId("quitButton").addEventListener("click", () => {
     if (state.feedbackTimer) window.clearTimeout(state.feedbackTimer);
     state.feedbackTimer = null;
+    stopPracticeTimer();
     audio.pause(); stopTimer(); showScreen("setup");
   });
   byId("restartButton").addEventListener("click", () => {

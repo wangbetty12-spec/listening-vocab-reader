@@ -1,8 +1,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { getWords } = require("../lib/vocabulary");
 const { allocateCounts, evaluatePracticeAnswer, generateQuestions, publicQuestion, resolveCounts, scoreAnswers, spellingMask } = require("../lib/quiz");
 const { csv } = require("../server/http");
+
+test("free practice defaults to mixed 50-question, 15-minute practice", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../assessment.html"), "utf8");
+  assert.match(html, /name="mode" value="mixed" checked/);
+  assert.match(html, /<option value="50" selected>50 题<\/option>/);
+  assert.match(html, /<option value="900" selected>15 分钟<\/option>/);
+});
 
 test("mixed allocation totals correctly with stable largest-remainder ordering", () => {
   assert.deepEqual(allocateCounts(30, { audio_meaning: 0.4, audio_word: 0.2, meaning_word: 0.2, word_meaning: 0.2 }), {

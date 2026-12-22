@@ -33,7 +33,7 @@
 .mode-choice span { display: grid; gap: 4px; }
 .mode-choice strong { font-size: 14px; }
 .mode-choice small { color: #687474; font-size: 12px; line-height: 1.4; }
-.field-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .custom-count-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .custom-count-grid label { display: grid; gap: 6px; color: #59646d; font-size: 13px; font-weight: 700; }
 .custom-count-grid input { min-height: 40px; width: 100%; border: 1px solid #d4d7d2; border-radius: 7px; padding: 8px 10px; font: inherit; }
@@ -141,6 +141,7 @@
   .report-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .field-row { grid-template-columns: 1fr; }
   .spelling-letter-hint { font-size: 24px; }
   .topbar { grid-template-columns: 40px minmax(0, 1fr); }
   .topbar-actions { grid-column: 1 / -1; justify-content: flex-end; }
